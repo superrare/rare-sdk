@@ -3301,8 +3301,8 @@ export interface paths {
                                 result?: {
                                     /** Format: uri */
                                     url: string;
-                                    widthPx: number;
-                                    heightPx: number;
+                                    widthPx?: number;
+                                    heightPx?: number;
                                 };
                             };
                         };
@@ -3386,8 +3386,8 @@ export interface paths {
                                 result?: {
                                     /** Format: uri */
                                     url: string;
-                                    widthPx: number;
-                                    heightPx: number;
+                                    widthPx?: number;
+                                    heightPx?: number;
                                 };
                             };
                         };

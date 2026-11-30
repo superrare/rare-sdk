@@ -54,8 +54,8 @@ describe('print tooling through deployed Rare API', () => {
     const completed = await rare.prints.mockups.get(created.id);
     if (completed.result === undefined) throw new Error('Completed print mockup did not return a preview.');
     expect(new URL(completed.result.url).protocol).toBe('https:');
-    expect(completed.result.widthPx).toBeGreaterThan(0);
-    expect(completed.result.heightPx).toBeGreaterThan(0);
+    if (completed.result.widthPx !== undefined) expect(completed.result.widthPx).toBeGreaterThan(0);
+    if (completed.result.heightPx !== undefined) expect(completed.result.heightPx).toBeGreaterThan(0);
     const image = await fetch(completed.result.url);
     expect(image.ok).toBe(true);
     expect(image.headers.get('content-type')).toMatch(/^image\//u);
