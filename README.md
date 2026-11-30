@@ -1015,6 +1015,7 @@ const input = { productionUploadKey: upload.key, specificationId: "GLOBAL-FAP-8X
 const validation = await rare.prints.files.validate(input, { signal });
 const preview = await rare.prints.mockups.create(input, { signal });
 const current = await rare.prints.mockups.get(preview.id, { signal });
+const ready = await rare.prints.mockups.wait(preview.id, { signal }); // Defaults to a two-minute timeout.
 ```
 
 Validation returns `valid`, `status`, and issues with codes, messages, and severity.
