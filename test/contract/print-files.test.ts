@@ -15,6 +15,7 @@ const validation = { valid: true, status: 'warning', issues: [{ code: 'resolutio
 describe('owned print file and mockup methods over HTTP', () => {
   it.each([{}, { widthPx: 800, heightPx: 1200 }])('returns private preview job data with dimensions %o', async (dimensions) => {
     const completed: PrintMockup = { id: mockupId, status: 'completed', result: { url: 'https://example.com/preview.jpg', ...dimensions } };
+    let reads = 0;
     const requests: { path: string; method: string; authorization: string | undefined; body: unknown }[] = [];
     const server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
@@ -30,6 +31,10 @@ describe('owned print file and mockup methods over HTTP', () => {
       } else if (request.url?.endsWith('/22222222-2222-4222-8222-222222222222')) {
         response.statusCode = 404;
         response.end(JSON.stringify({ error: 'Preview not found', code: 'not_found' }));
+      } else if (request.url?.endsWith('/33333333-3333-4333-8333-333333333333')) {
+        response.end(JSON.stringify({ data: { id: mockupId, status: 'failed' } }));
+      } else if (request.url?.endsWith('/44444444-4444-4444-8444-444444444444') || reads++ === 0) {
+        response.end(JSON.stringify({ data: { id: mockupId, status: 'processing' } }));
       } else response.end(JSON.stringify({ data: completed }));
     });
     server.listen(0, '127.0.0.1');
@@ -46,16 +51,19 @@ describe('owned print file and mockup methods over HTTP', () => {
     try {
       expect(await rare.prints.files.validate(input)).toEqual(validation);
       expect(await rare.prints.mockups.create(input)).toEqual({ id: mockupId, status: 'pending' });
-      expect(await rare.prints.mockups.get(mockupId)).toEqual(completed);
+      expect(await rare.prints.mockups.wait(mockupId)).toEqual(completed);
       expect(requests).toEqual([
         { path: '/v1/prints/files/validate', method: 'POST', authorization: 'Bearer print-access', body: input },
         { path: '/v1/prints/mockups', method: 'POST', authorization: 'Bearer print-access', body: input },
+        { path: `/v1/prints/mockups/${mockupId}`, method: 'GET', authorization: 'Bearer print-access', body: undefined },
         { path: `/v1/prints/mockups/${mockupId}`, method: 'GET', authorization: 'Bearer print-access', body: undefined },
       ]);
       await expect(rare.prints.mockups.get('22222222-2222-4222-8222-222222222222')).rejects.toMatchObject({
         status: 404, code: 'not_found', path: '/v1/prints/mockups/22222222-2222-4222-8222-222222222222',
       });
       await expect(rare.prints.mockups.get('22222222-2222-4222-8222-222222222222')).rejects.toBeInstanceOf(RareApiError);
+      await expect(rare.prints.mockups.wait('33333333-3333-4333-8333-333333333333')).rejects.toThrow('failed');
+      await expect(rare.prints.mockups.wait('44444444-4444-4444-8444-444444444444', { timeoutMs: 100 })).rejects.toMatchObject({ name: 'TimeoutError' });
       const count = requests.length;
       await expect(rare.prints.files.validate({ ...input, productionUploadKey: 'https://example.com/master.jpg' })).rejects.toThrow('private production upload key');
       await expect(rare.prints.mockups.create({ ...input, specificationId: ' ' })).rejects.toThrow('specification ID');
@@ -66,6 +74,7 @@ describe('owned print file and mockup methods over HTTP', () => {
       await expect(rare.prints.files.validate(input, { signal: aborted })).rejects.toThrow();
       await expect(rare.prints.mockups.create(input, { signal: aborted })).rejects.toThrow();
       await expect(rare.prints.mockups.get(mockupId, { signal: aborted })).rejects.toThrow();
+      await expect(rare.prints.mockups.wait(mockupId, { signal: aborted })).rejects.toMatchObject({ name: 'AbortError' });
       expect(requests).toHaveLength(count);
     } finally {
       server.closeAllConnections();

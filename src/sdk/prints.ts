@@ -2,6 +2,7 @@ import { createApiClient } from '../data-access/client.js';
 import type { SearchPageResponse } from './api.js';
 import { favoritePageQuery } from './favorites-core.js';
 import type { RareClientConfig } from './types/client.js';
+import { waitForPrintMockup } from './print-mockup-wait-shell.js';
 import type { PrintsNamespace, PrintDropInput, PrintListingInput, CreatePrintDrop, PrintDropCreation, PrintBatchInput, PrintSetupOptions, PrintBatchOptions, PrintBatchResult,
   PrintOptionConfiguration, PrintOption, PreparePrintListing, PrintListingPreparation } from './types/prints.js';
 import { createPrintDropRequest, createPrintListingRequest, retainPrintIdentifier } from './print-request-shell.js';
@@ -23,6 +24,11 @@ export function createPrintsNamespace(config: Pick<RareClientConfig, 'apiBaseUrl
     const response = await request;
     if (response.data === undefined) throw new Error('Rare API did not return print data.');
     return response.data.data;
+  };
+  const getMockup: PrintsNamespace['mockups']['get'] = async (id, options = {}) => {
+    const validation = validatePrintMockupId(id);
+    if (!validation.success) throw new Error('Provide a valid Rare print mockup ID.');
+    return data(client.GET('/v1/prints/mockups/{id}', { params: { path: { id: validation.data } }, signal: options.signal }));
   };
   function create(input: PrintDropInput, options?: PrintSetupOptions): Promise<PrintDropCreation>;
   function create(input: PrintBatchInput<PrintDropInput>, options?: PrintBatchOptions<PrintDropCreation>): Promise<PrintBatchResult<PrintDropCreation>[]>;
@@ -75,11 +81,8 @@ export function createPrintsNamespace(config: Pick<RareClientConfig, 'apiBaseUrl
         if (!validation.success) throw new Error('Provide a private production upload key and print specification ID.');
         return data(client.POST('/v1/prints/mockups', { body: validation.data, signal: options.signal }));
       },
-      async get(id, options = {}) {
-        const validation = validatePrintMockupId(id);
-        if (!validation.success) throw new Error('Provide a valid Rare print mockup ID.');
-        return data(client.GET('/v1/prints/mockups/{id}', { params: { path: { id: validation.data } }, signal: options.signal }));
-      },
+      get: getMockup,
+      wait: (id, options) => waitForPrintMockup(signal => getMockup(id, { signal }), options),
     },
     products: {
       list: (options = {}) => data(publicClient.GET('/v1/prints/products', { signal: options.signal })),

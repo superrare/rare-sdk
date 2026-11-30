@@ -82,6 +82,10 @@ export type PrintsNamespace = {
   mockups: {
     create: (input: PrintFileInput, options?: RareAuthRequestOptions) => Promise<PrintMockup>;
     get: (id: string, options?: RareAuthRequestOptions) => Promise<PrintMockup>;
+    /** Wait for a downloadable image. Rejects if the preview fails, times out, or is canceled. */
+    wait: (id: string, options?: RareAuthRequestOptions & { timeoutMs?: number }) => Promise<
+      PrintMockup & { status: 'completed'; result: NonNullable<PrintMockup['result']> }
+    >;
   };
   products: {
     list: (options?: PrintProductRequestOptions) => Promise<PrintProduct[]>;
