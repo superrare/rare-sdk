@@ -5,15 +5,16 @@ import { createPublicClient, http } from 'viem';
 import { sepolia } from 'viem/chains';
 import { createRareClient } from '../../src/sdk/client.js';
 import { createMemoryAccountSessionStore } from '../../src/sdk/account-session-store.js';
+import type { PrintMockup } from '../../src/sdk/types/prints.js';
 import { RareApiError } from '../../src/data-access/errors.js';
 
 const input = { productionUploadKey: 'a'.repeat(64), specificationId: 'GLOBAL-FAP-8X12' };
 const mockupId = '11111111-1111-4111-8111-111111111111';
 const validation = { valid: true, status: 'warning', issues: [{ code: 'resolution_low', field: 'file', message: 'Resolution is low.', severity: 'warning' }] };
-const completed = { id: mockupId, status: 'completed', result: { url: 'https://example.com/preview.jpg', widthPx: 800, heightPx: 1200 } };
 
 describe('owned print file and mockup methods over HTTP', () => {
-  it('uses account authentication without a signing wallet and returns private preview job data', async () => {
+  it.each([{}, { widthPx: 800, heightPx: 1200 }])('returns private preview job data with dimensions %o', async (dimensions) => {
+    const completed: PrintMockup = { id: mockupId, status: 'completed', result: { url: 'https://example.com/preview.jpg', ...dimensions } };
     const requests: { path: string; method: string; authorization: string | undefined; body: unknown }[] = [];
     const server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
