@@ -89,7 +89,7 @@ export type CartApiPage<T> = {
   pagination: { page: number; perPage: number; hasNextPage: boolean };
 };
 
-export type CartListingCompanion = {
+export type CartListingBundle = {
   nftListingDigest: Hex;
   printListingDigest: Hex;
   /** A print needs one NFT. BOTH_REQUIRED also requires one print per NFT. */
@@ -116,7 +116,7 @@ export type CartApiListing = {
   displayUnitPrice: string;
   invalidatedAt: string | null;
   authorized: boolean;
-  companion?: CartListingCompanion;
+  bundle?: CartListingBundle;
   metadata: CartApiCatalogMetadata;
 };
 
@@ -449,7 +449,7 @@ export type CartApiNamespace = {
     search: (params?: CartApiListingSearchParams) => Promise<CartApiListingSearchResult>;
     get: (listingDigest: Hex) => Promise<CartApiListing>;
     getRoots: (listingDigest: Hex, options?: RareAuthRequestOptions) => Promise<CartApiListingRoots>;
-    setCompanion: (companion: CartListingCompanion, options?: RareAuthRequestOptions) => Promise<CartListingCompanion>;
+    setBundle: (bundle: CartListingBundle, options?: RareAuthRequestOptions) => Promise<CartListingBundle>;
     invalidate: (listingDigest: Hex, invalidatedAt?: string | null) => Promise<CartApiListing>;
     publishPrintPreparations: (preparationIds: string[], artifact: CartListingRootArtifact & { signature: Hex }) => Promise<CartApiListingRoot>;
     publish: (intent: CartListingIntent, artifact: CartListingRootArtifact & { signature: Hex }) => Promise<CartApiListingRoot>;

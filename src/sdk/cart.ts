@@ -222,7 +222,7 @@ export function createCartNamespace(
       search: api.listing.search,
       get: api.listing.get,
       getRoots: api.listing.getRoots,
-      setCompanion: api.listing.setCompanion,
+      setBundle: api.listing.setBundle,
       invalidate: api.listing.invalidate,
       cancel(listingDigest) { return writeSimple('cancelListing', [listingDigest]); },
       cancelRoot(rootDigest) { return writeSimple('cancelListingRoot', [rootDigest]); },

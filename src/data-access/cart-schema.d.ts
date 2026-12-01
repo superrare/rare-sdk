@@ -3279,7 +3279,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/cart/listings/{listingDigest}/companion": {
+    "/v1/cart/listings/{listingDigest}/bundle": {
         parameters: {
             query?: never;
             header?: never;
@@ -3305,18 +3305,18 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["CartListingCompanionRequest"];
+                    "application/json": components["schemas"]["CartListingBundleRequest"];
                 };
             };
             responses: {
-                /** @description The saved companion link */
+                /** @description The saved bundle */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
-                            data: components["schemas"]["CartListingCompanion"];
+                            data: components["schemas"]["CartListingBundle"];
                         };
                     };
                 };
@@ -4490,10 +4490,10 @@ export interface components {
                 type: "TOKEN_CREATOR";
             };
         };
-        CartListingCompanion: components["schemas"]["CartListingCompanionRequest"] & {
+        CartListingBundle: components["schemas"]["CartListingBundleRequest"] & {
             nftListingDigest: string;
         };
-        CartListingCompanionRequest: {
+        CartListingBundleRequest: {
             printListingDigest: string;
             /** @enum {string} */
             mode: "PRINT_REQUIRES_NFT" | "BOTH_REQUIRED";
@@ -4777,7 +4777,7 @@ export interface components {
             /** Format: date-time */
             invalidatedAt: string | null;
             authorized: boolean;
-            companion?: components["schemas"]["CartListingCompanion"];
+            bundle?: components["schemas"]["CartListingBundle"];
             metadata: {
                 [key: string]: unknown;
             };

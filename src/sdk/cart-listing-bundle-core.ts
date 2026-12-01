@@ -1,9 +1,9 @@
 import { isHash } from 'viem';
-import type { CartListingCompanion } from './types/cart-api.js';
+import type { CartListingBundle } from './types/cart-api.js';
 
-export function validateCartListingCompanion(
+export function validateCartListingBundle(
   value: { nftListingDigest: string; printListingDigest: string; mode: string },
-): { valid: true; value: CartListingCompanion } | { valid: false; message: string } {
+): { valid: true; value: CartListingBundle } | { valid: false; message: string } {
   const { nftListingDigest, printListingDigest, mode } = value;
   if (!isHash(nftListingDigest) || !isHash(printListingDigest) ||
       nftListingDigest.toLowerCase() === printListingDigest.toLowerCase()) {
