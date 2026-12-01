@@ -3279,6 +3279,137 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cart/listings/{listingDigest}/companion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Link an NFT listing and a print listing
+         * @description The path identifies the NFT listing. Both listings must have the same seller and Cart deployment. Each print needs one NFT in the order. BOTH_REQUIRED also requires one print per NFT. The link is permanent for these listing digests and applies to new checkouts.
+         */
+        put: {
+            parameters: {
+                query: {
+                    chainId: string | number;
+                    cartAddress: string;
+                };
+                header?: never;
+                path: {
+                    listingDigest: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CartListingCompanionRequest"];
+                };
+            };
+            responses: {
+                /** @description The saved companion link */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CartListingCompanion"];
+                        };
+                    };
+                };
+                /** @description Invalid Cart request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart account authentication is required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart resource not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Commerce request body read timed out */
+                408: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request conflicts with current state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Commerce request exceeds the request byte budget */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request cannot be executed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request failed */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart dependency is unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cart/listings/{listingDigest}/roots": {
         parameters: {
             query?: never;
@@ -4359,6 +4490,14 @@ export interface components {
                 type: "TOKEN_CREATOR";
             };
         };
+        CartListingCompanion: components["schemas"]["CartListingCompanionRequest"] & {
+            nftListingDigest: string;
+        };
+        CartListingCompanionRequest: {
+            printListingDigest: string;
+            /** @enum {string} */
+            mode: "PRINT_REQUIRES_NFT" | "BOTH_REQUIRED";
+        };
         CartListingRootsLookup: {
             chainId: string | number;
             cartAddress: string;
@@ -4638,6 +4777,7 @@ export interface components {
             /** Format: date-time */
             invalidatedAt: string | null;
             authorized: boolean;
+            companion?: components["schemas"]["CartListingCompanion"];
             metadata: {
                 [key: string]: unknown;
             };

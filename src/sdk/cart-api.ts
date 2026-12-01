@@ -1,3 +1,4 @@
+import { validateCartListingCompanion } from './cart-listing-companion-core.js';
 import { runPrintWrite } from './print-write-shell.js';
 import type { RareAuthRequestOptions } from './types/account.js';
 import { cartCatalogPage } from './cart-pagination-core.js';
@@ -36,6 +37,7 @@ import type {
   CartVariantSearchParams,
   CartCheckoutPreviewWire,
   CartListingIntent,
+  CartListingCompanion,
   CartListingPreviewWire,
   CartListingRootArtifactWire,
   CreateCartProduct,
@@ -212,6 +214,26 @@ export function createCartApiNamespace(
         listingDigest: roots.listingDigest,
         rootDigests: roots.rootDigests,
       };
+    },
+    setCompanion: async (companion: CartListingCompanion, options: RareAuthRequestOptions = {}): Promise<CartListingCompanion> => {
+      const validation = validateCartListingCompanion(companion);
+      if (!validation.valid) throw new Error(validation.message);
+      const { nftListingDigest, printListingDigest, mode } = validation.value;
+      const saved = await getWrappedData<CartComponents['schemas']['CartListingCompanion']>(
+        authenticatedClient.PUT('/v1/cart/listings/{listingDigest}/companion', {
+          params: { path: { listingDigest: nftListingDigest }, query: { chainId, cartAddress: cartAddress() } },
+          body: { printListingDigest, mode },
+          signal: options.signal,
+        }),
+        'Rare API did not return the Cart listing companion.',
+      );
+      const result = validateCartListingCompanion(saved);
+      if (!result.valid || result.value.mode !== mode ||
+          result.value.nftListingDigest.toLowerCase() !== nftListingDigest.toLowerCase() ||
+          result.value.printListingDigest.toLowerCase() !== printListingDigest.toLowerCase()) {
+        throw new Error('Rare API returned a mismatched Cart listing companion.');
+      }
+      return result.value;
     },
     invalidate: async (listingDigest: Hex, invalidatedAt?: string | null): Promise<CartApiListing> => getWrappedData(
       protectedClient.POST(`/v1/cart/listings/${encodeURIComponent(listingDigest)}/invalidate`, {
