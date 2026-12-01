@@ -1048,6 +1048,22 @@ The Cart client supplies the chain and Cart address. The lookup returns recorded
 root digests, regardless of their on-chain status. Canceling a root affects all
 listings it authorizes.
 
+Link a published NFT listing and a published print listing with the seller's
+account session. Both listings must use the same seller and Cart deployment.
+
+```ts
+await rare.cart.listing.setBundle({
+  nftListingDigest,
+  printListingDigest,
+  mode: 'BOTH_REQUIRED',
+});
+```
+
+`BOTH_REQUIRED` requires an equal number of NFTs and prints in each new order.
+`PRINT_REQUIRES_NFT` allows the NFT to be bought alone. When a buyer adds prints,
+they need at least one NFT per print in the same order. The saved link is also
+available as `bundle` on both listings. Cancel and republish to change a link.
+
 To find published print listings by their source artwork instead:
 
 ```ts

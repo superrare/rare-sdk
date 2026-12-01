@@ -58,6 +58,32 @@ describe('Cart listing roots by digest', () => {
   });
 });
 
+describe('Cart listing bundle', () => {
+  const bundle = { nftListingDigest: digest, printListingDigest: rootDigest, mode: 'BOTH_REQUIRED' } as const;
+
+  it('links two listings using the seller session and deployment', async () => {
+    const rare = await createClient(async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      expect(request.method).toBe('PUT');
+      expect(url.pathname).toBe(`/v1/cart/listings/${digest}/bundle`);
+      expect(url.searchParams.get('chainId')).toBe(scope.chainId);
+      expect(url.searchParams.get('cartAddress')).toBe(getCartAddress('sepolia'));
+      expect(request.headers.get('authorization')).toBe('Bearer print-access');
+      expect(await request.json()).toEqual({ printListingDigest: rootDigest, mode: 'BOTH_REQUIRED' });
+      return Response.json({ data: bundle });
+    });
+    await expect(rare.cart.listing.setBundle(bundle)).resolves.toEqual(bundle);
+  });
+
+  it('rejects a saved link with a different policy', async () => {
+    const rare = await createClient(async () => Response.json({
+      data: { ...bundle, mode: 'PRINT_REQUIRES_NFT' },
+    }));
+    await expect(rare.cart.listing.setBundle(bundle)).rejects.toThrow('mismatched Cart listing bundle');
+  });
+});
+
 describe('print listing roots', () => {
   it('uses the account session and returns digests suitable for wallet cancellation', async () => {
     const data: ArtworkPrintListingRoots = {

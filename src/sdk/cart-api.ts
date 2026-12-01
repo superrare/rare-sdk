@@ -1,3 +1,4 @@
+import { validateCartListingBundle } from './cart-listing-bundle-core.js';
 import { runPrintWrite } from './print-write-shell.js';
 import type { RareAuthRequestOptions } from './types/account.js';
 import { cartCatalogPage } from './cart-pagination-core.js';
@@ -36,6 +37,7 @@ import type {
   CartVariantSearchParams,
   CartCheckoutPreviewWire,
   CartListingIntent,
+  CartListingBundle,
   CartListingPreviewWire,
   CartListingRootArtifactWire,
   CreateCartProduct,
@@ -212,6 +214,26 @@ export function createCartApiNamespace(
         listingDigest: roots.listingDigest,
         rootDigests: roots.rootDigests,
       };
+    },
+    setBundle: async (bundle: CartListingBundle, options: RareAuthRequestOptions = {}): Promise<CartListingBundle> => {
+      const validation = validateCartListingBundle(bundle);
+      if (!validation.valid) throw new Error(validation.message);
+      const { nftListingDigest, printListingDigest, mode } = validation.value;
+      const saved = await getWrappedData<CartComponents['schemas']['CartListingBundle']>(
+        authenticatedClient.PUT('/v1/cart/listings/{listingDigest}/bundle', {
+          params: { path: { listingDigest: nftListingDigest }, query: { chainId, cartAddress: cartAddress() } },
+          body: { printListingDigest, mode },
+          signal: options.signal,
+        }),
+        'Rare API did not return the Cart listing bundle.',
+      );
+      const result = validateCartListingBundle(saved);
+      if (!result.valid || result.value.mode !== mode ||
+          result.value.nftListingDigest.toLowerCase() !== nftListingDigest.toLowerCase() ||
+          result.value.printListingDigest.toLowerCase() !== printListingDigest.toLowerCase()) {
+        throw new Error('Rare API returned a mismatched Cart listing bundle.');
+      }
+      return result.value;
     },
     invalidate: async (listingDigest: Hex, invalidatedAt?: string | null): Promise<CartApiListing> => getWrappedData(
       protectedClient.POST(`/v1/cart/listings/${encodeURIComponent(listingDigest)}/invalidate`, {

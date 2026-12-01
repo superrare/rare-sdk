@@ -161,6 +161,7 @@ export type CartNamespace = {
     search: CartApiNamespace['listing']['search'];
     get: CartApiNamespace['listing']['get'];
     getRoots: CartApiNamespace['listing']['getRoots'];
+    setBundle: CartApiNamespace['listing']['setBundle'];
     invalidate: CartApiNamespace['listing']['invalidate'];
     cancel: (listingDigest: Hex) => Promise<{ txHash: Hash; receipt: TransactionReceipt }>;
     cancelRoot: (rootDigest: Hex) => Promise<{ txHash: Hash; receipt: TransactionReceipt }>;
