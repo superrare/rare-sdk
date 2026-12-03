@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createPublicClient, http, zeroAddress } from 'viem';
 import { sepolia } from 'viem/chains';
 import { getCartAddress } from '../../src/sdk/contracts.js';
-import { createRareClient, type ArtworkPrintListingRoots, type CartCheckoutRule } from '../../src/sdk/index.js';
+import { createRareClient, type ArtworkPrintListingRoots, type CartCheckoutRule, type CartCheckoutRuleItem } from '../../src/sdk/index.js';
 import { createMemoryAccountSessionStore } from '../../src/sdk/account-session-store.js';
 
 const origin = 'https://prints.example';
@@ -86,7 +86,7 @@ describe('Cart listing bundle', () => {
 
 describe('Cart checkout rules', () => {
   const thirdDigest = '0x3333333333333333333333333333333333333333333333333333333333333333';
-  const requirements = [{ listingDigest: rootDigest, quantity: '1' }, { listingDigest: thirdDigest, quantity: '2' }];
+  const requirements: CartCheckoutRuleItem[] = [{ listingDigest: rootDigest, quantity: '1' }, { listingDigest: thirdDigest, quantity: '2' }];
   const dependency = { kind: 'REQUIRES', triggerListingDigest: digest, requiredItems: requirements } as const;
 
   it('sets a dependency with two prerequisites using the seller session', async () => {
@@ -105,7 +105,7 @@ describe('Cart checkout rules', () => {
   });
 
   it('chooses the same bundle member for retries regardless of item order', async () => {
-    const first = { listingDigest: digest, quantity: '1' };
+    const first: CartCheckoutRuleItem = { listingDigest: digest, quantity: '1' };
     const rest = [...requirements];
     const rule: CartCheckoutRule = { kind: 'ALL_REQUIRED', items: [first, ...rest] };
     const rare = await createClient(async (input, init) => {

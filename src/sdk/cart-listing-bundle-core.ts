@@ -18,7 +18,7 @@ export function validateCartListingBundle(
 }
 
 
-const listingDigestSchema = z.string().toLowerCase().pipe(z.custom<Hex>(isHash));
+const listingDigestSchema = z.string().toLowerCase().pipe(z.custom<Hex>(value => typeof value === 'string' && isHash(value)));
 const ruleItemSchema = z.strictObject({
   listingDigest: listingDigestSchema,
   quantity: z.string().refine(value => /^[1-9][0-9]{0,77}$/.test(value) && BigInt(value) <= maxUint256),
