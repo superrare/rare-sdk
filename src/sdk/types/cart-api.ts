@@ -96,6 +96,16 @@ export type CartListingBundle = {
   mode: 'PRINT_REQUIRES_NFT' | 'BOTH_REQUIRED';
 };
 
+export type CartCheckoutRuleItem = {
+  listingDigest: Hex;
+  /** Units per bundle or per unit of the trigger listing. */
+  quantity: string;
+};
+
+export type CartCheckoutRule =
+  | { kind: 'ALL_REQUIRED'; items: readonly CartCheckoutRuleItem[] }
+  | { kind: 'REQUIRES'; triggerListingDigest: Hex; requiredItems: readonly CartCheckoutRuleItem[] };
+
 export type CartApiListing = {
   chainId: string;
   cartAddress: Address;
@@ -117,6 +127,7 @@ export type CartApiListing = {
   invalidatedAt: string | null;
   authorized: boolean;
   bundle?: CartListingBundle;
+  checkoutRule?: CartCheckoutRule;
   metadata: CartApiCatalogMetadata;
 };
 
@@ -450,6 +461,8 @@ export type CartApiNamespace = {
     get: (listingDigest: Hex) => Promise<CartApiListing>;
     getRoots: (listingDigest: Hex, options?: RareAuthRequestOptions) => Promise<CartApiListingRoots>;
     setBundle: (bundle: CartListingBundle, options?: RareAuthRequestOptions) => Promise<CartListingBundle>;
+    bundle: (items: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions) => Promise<CartCheckoutRule>;
+    require: (listingDigest: Hex, requiredItems: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions) => Promise<CartCheckoutRule>;
     invalidate: (listingDigest: Hex, invalidatedAt?: string | null) => Promise<CartApiListing>;
     publishPrintPreparations: (preparationIds: string[], artifact: CartListingRootArtifact & { signature: Hex }) => Promise<CartApiListingRoot>;
     publish: (intent: CartListingIntent, artifact: CartListingRootArtifact & { signature: Hex }) => Promise<CartApiListingRoot>;

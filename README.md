@@ -1048,8 +1048,28 @@ The Cart client supplies the chain and Cart address. The lookup returns recorded
 root digests, regardless of their on-chain status. Canceling a root affects all
 listings it authorizes.
 
-Link a published NFT listing and a published print listing with the seller's
-account session. Both listings must use the same seller and Cart deployment.
+Bundle published Cart listings from the same seller and deployment. Use
+`require()` when only the first listing needs other items in its checkout.
+
+```ts
+await rare.cart.listing.bundle([
+  { listingDigest: firstNftDigest, quantity: '1' },
+  { listingDigest: secondNftDigest, quantity: '1' },
+]);
+
+await rare.cart.listing.require(printDigest, [
+  { listingDigest: nftDigest, quantity: '1' },
+]);
+```
+
+These examples configure separate offers. A bundle requires exact multiples of
+its configured quantities. A dependency requires at least the configured
+quantity of each prerequisite per unit of the trigger. A prerequisite may
+still be purchased independently. Read the rule from `checkoutRule` on a bundle
+member or trigger listing returned by `rare.cart.listing.get()`. Send the
+selected listing digests and quantities through the existing checkout flow.
+
+The older NFT and print method also uses the seller account session.
 
 ```ts
 await rare.cart.listing.setBundle({

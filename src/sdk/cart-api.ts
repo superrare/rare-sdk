@@ -1,4 +1,4 @@
-import { validateCartListingBundle } from './cart-listing-bundle-core.js';
+import { validateCartCheckoutRule, validateCartListingBundle } from './cart-listing-bundle-core.js';
 import { runPrintWrite } from './print-write-shell.js';
 import type { RareAuthRequestOptions } from './types/account.js';
 import { cartCatalogPage } from './cart-pagination-core.js';
@@ -38,6 +38,8 @@ import type {
   CartCheckoutPreviewWire,
   CartListingIntent,
   CartListingBundle,
+  CartCheckoutRule,
+  CartCheckoutRuleItem,
   CartListingPreviewWire,
   CartListingRootArtifactWire,
   CreateCartProduct,
@@ -101,6 +103,35 @@ export function createCartApiNamespace(
     const body = await getData<unknown>(request, message);
     if (!isRecord(body) || !('data' in body)) throw new Error(message);
     return body.data as T;
+  };
+
+  const saveCheckoutRule = async (
+    input: CartCheckoutRule,
+    options: RareAuthRequestOptions = {},
+  ): Promise<CartCheckoutRule> => {
+    const planned = validateCartCheckoutRule(input);
+    if (!planned.valid) throw new Error(planned.message);
+    const rule = planned.value;
+    const query = { chainId, cartAddress: cartAddress() };
+    const request = rule.kind === 'ALL_REQUIRED'
+      ? authenticatedClient.POST('/v1/cart/bundles', {
+        params: { query },
+        body: { items: rule.items },
+        signal: options.signal,
+      })
+      : authenticatedClient.PUT('/v1/cart/listings/{listingDigest}/requirements', {
+        params: { path: { listingDigest: rule.triggerListingDigest }, query },
+        body: { requiredItems: rule.requiredItems },
+        signal: options.signal,
+      });
+    const saved = validateCartCheckoutRule(await getWrappedData<unknown>(
+      request,
+      'Rare API did not return the Cart checkout rule.',
+    ));
+    if (!saved.valid || JSON.stringify(saved.value) !== JSON.stringify(rule)) {
+      throw new Error('Rare API returned a mismatched Cart checkout rule.');
+    }
+    return saved.value;
   };
 
   const catalog = {
@@ -235,6 +266,10 @@ export function createCartApiNamespace(
       }
       return result.value;
     },
+    bundle: async (items: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions): Promise<CartCheckoutRule> =>
+      await saveCheckoutRule({ kind: 'ALL_REQUIRED', items }, options),
+    require: async (listingDigest: Hex, requiredItems: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions): Promise<CartCheckoutRule> =>
+      await saveCheckoutRule({ kind: 'REQUIRES', triggerListingDigest: listingDigest, requiredItems }, options),
     invalidate: async (listingDigest: Hex, invalidatedAt?: string | null): Promise<CartApiListing> => getWrappedData(
       protectedClient.POST(`/v1/cart/listings/${encodeURIComponent(listingDigest)}/invalidate`, {
         params: { query: { chainId, cartAddress: cartAddress() } },
