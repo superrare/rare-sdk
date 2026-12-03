@@ -39,10 +39,10 @@ const sortItems = (items: readonly CartCheckoutRuleItem[]): CartCheckoutRuleItem
   [...items].sort((left, right) => left.listingDigest.localeCompare(right.listingDigest));
 
 export function validateCartCheckoutRule(input: unknown):
-  { valid: true; value: z.infer<typeof ruleSchema>; listingDigest: Hex } | { valid: false; message: string } {
+  { valid: true; value: z.infer<typeof ruleSchema> } | { valid: false; message: string } {
   const result = ruleSchema.safeParse(input);
   if (!result.success) {
-    return { valid: false, message: 'Provide an ALL_REQUIRED or REQUIRES rule with listing digests and positive integer quantities.' };
+    return { valid: false, message: 'Provide at least two bundle items, or a listing and its required items. Use listing digests and positive integer quantities.' };
   }
   const rule = result.data;
   const digests = rule.kind === 'ALL_REQUIRED'
@@ -54,12 +54,8 @@ export function validateCartCheckoutRule(input: unknown):
   if (rule.kind === 'REQUIRES') {
     return {
       valid: true,
-      listingDigest: rule.triggerListingDigest,
       value: { ...rule, requiredItems: sortItems(rule.requiredItems) },
     };
   }
-  const items = sortItems(rule.items);
-  const first = items[0];
-  if (first === undefined) return { valid: false, message: 'Provide at least two bundle items.' };
-  return { valid: true, listingDigest: first.listingDigest, value: { ...rule, items } };
+  return { valid: true, value: { ...rule, items: sortItems(rule.items) } };
 }

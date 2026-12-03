@@ -1048,23 +1048,18 @@ The Cart client supplies the chain and Cart address. The lookup returns recorded
 root digests, regardless of their on-chain status. Canceling a root affects all
 listings it authorizes.
 
-Use `rare.cart.listing.setCheckoutRule()` to require two or more published Cart
-listings from the same seller and deployment in one transaction.
+Bundle published Cart listings from the same seller and deployment. Use
+`require()` when only the first listing needs other items in its checkout.
 
 ```ts
-await rare.cart.listing.setCheckoutRule({
-  kind: 'ALL_REQUIRED',
-  items: [
-    { listingDigest: firstNftDigest, quantity: '1' },
-    { listingDigest: secondNftDigest, quantity: '1' },
-  ],
-});
+await rare.cart.listing.bundle([
+  { listingDigest: firstNftDigest, quantity: '1' },
+  { listingDigest: secondNftDigest, quantity: '1' },
+]);
 
-await rare.cart.listing.setCheckoutRule({
-  kind: 'REQUIRES',
-  triggerListingDigest: printDigest,
-  requiredItems: [{ listingDigest: nftDigest, quantity: '1' }],
-});
+await rare.cart.listing.require(printDigest, [
+  { listingDigest: nftDigest, quantity: '1' },
+]);
 ```
 
 These examples configure separate offers. A bundle requires exact multiples of

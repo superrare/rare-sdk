@@ -93,35 +93,36 @@ describe('Cart checkout rules', () => {
     const rare = await createClient(async (input, init) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
-      expect(url.pathname).toBe(`/v1/cart/listings/${digest}/checkout-rule`);
+      expect(url.pathname).toBe(`/v1/cart/listings/${digest}/requirements`);
       expect(url.searchParams.get('chainId')).toBe(scope.chainId);
       expect(url.searchParams.get('cartAddress')).toBe(getCartAddress('sepolia'));
       expect(request.method).toBe('PUT');
       expect(request.headers.get('authorization')).toBe('Bearer print-access');
-      expect(await request.json()).toEqual(dependency);
+      expect(await request.json()).toEqual({ requiredItems: requirements });
       return Response.json({ data: dependency });
     });
-    await expect(rare.cart.listing.setCheckoutRule(dependency)).resolves.toEqual(dependency);
+    await expect(rare.cart.listing.require(digest, requirements)).resolves.toEqual(dependency);
   });
 
-  it('chooses the same bundle member for retries regardless of item order', async () => {
+  it('creates the same bundle regardless of item order', async () => {
     const first: CartCheckoutRuleItem = { listingDigest: digest, quantity: '1' };
     const rest = [...requirements];
     const rule: CartCheckoutRule = { kind: 'ALL_REQUIRED', items: [first, ...rest] };
     const rare = await createClient(async (input, init) => {
       const request = new Request(input, init);
-      expect(new URL(request.url).pathname).toBe(`/v1/cart/listings/${digest}/checkout-rule`);
-      expect(await request.json()).toEqual(rule);
+      expect(new URL(request.url).pathname).toBe('/v1/cart/bundles');
+      expect(request.method).toBe('POST');
+      expect(await request.json()).toEqual({ items: rule.items });
       return Response.json({ data: { ...rule, items: [...rest, first] } });
     });
-    await expect(rare.cart.listing.setCheckoutRule({ ...rule, items: [...rest, first] })).resolves.toEqual(rule);
+    await expect(rare.cart.listing.bundle([...rest, first])).resolves.toEqual(rule);
   });
 
   it('rejects a different saved quantity', async () => {
     const rare = await createClient(async () => Response.json({
       data: { ...dependency, requiredItems: [{ listingDigest: rootDigest, quantity: '3' }] },
     }));
-    await expect(rare.cart.listing.setCheckoutRule(dependency)).rejects.toThrow('mismatched Cart checkout rule');
+    await expect(rare.cart.listing.require(digest, requirements)).rejects.toThrow('mismatched Cart checkout rule');
   });
 });
 

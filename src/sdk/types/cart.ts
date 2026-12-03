@@ -162,7 +162,8 @@ export type CartNamespace = {
     get: CartApiNamespace['listing']['get'];
     getRoots: CartApiNamespace['listing']['getRoots'];
     setBundle: CartApiNamespace['listing']['setBundle'];
-    setCheckoutRule: CartApiNamespace['listing']['setCheckoutRule'];
+    bundle: CartApiNamespace['listing']['bundle'];
+    require: CartApiNamespace['listing']['require'];
     invalidate: CartApiNamespace['listing']['invalidate'];
     cancel: (listingDigest: Hex) => Promise<{ txHash: Hash; receipt: TransactionReceipt }>;
     cancelRoot: (rootDigest: Hex) => Promise<{ txHash: Hash; receipt: TransactionReceipt }>;
