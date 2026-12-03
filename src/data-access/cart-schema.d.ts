@@ -3410,6 +3410,137 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cart/listings/{listingDigest}/checkout-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a Cart checkout rule
+         * @description Use any bundle member for ALL_REQUIRED or the trigger listing for REQUIRES. All listings must belong to the same seller and Cart deployment. The rule is permanent for these listing digests and applies to new checkouts.
+         */
+        put: {
+            parameters: {
+                query: {
+                    chainId: string | number;
+                    cartAddress: string;
+                };
+                header?: never;
+                path: {
+                    listingDigest: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CartListingCheckoutRule"];
+                };
+            };
+            responses: {
+                /** @description The saved checkout rule */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CartListingCheckoutRule"];
+                        };
+                    };
+                };
+                /** @description Invalid Cart request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart account authentication is required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart resource not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Commerce request body read timed out */
+                408: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request conflicts with current state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Commerce request exceeds the request byte budget */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request cannot be executed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request failed */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart dependency is unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cart/listings/{listingDigest}/roots": {
         parameters: {
             query?: never;
@@ -4490,6 +4621,22 @@ export interface components {
                 type: "TOKEN_CREATOR";
             };
         };
+        CartListingCheckoutRule: {
+            /** @enum {string} */
+            kind: "ALL_REQUIRED";
+            items: {
+                listingDigest: string;
+                quantity: string;
+            }[];
+        } | {
+            /** @enum {string} */
+            kind: "REQUIRES";
+            triggerListingDigest: string;
+            requiredItems: {
+                listingDigest: string;
+                quantity: string;
+            }[];
+        };
         CartListingBundle: components["schemas"]["CartListingBundleRequest"] & {
             nftListingDigest: string;
         };
@@ -4778,6 +4925,7 @@ export interface components {
             invalidatedAt: string | null;
             authorized: boolean;
             bundle?: components["schemas"]["CartListingBundle"];
+            checkoutRule?: components["schemas"]["CartListingCheckoutRule"];
             metadata: {
                 [key: string]: unknown;
             };

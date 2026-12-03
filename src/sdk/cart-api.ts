@@ -1,4 +1,4 @@
-import { validateCartListingBundle } from './cart-listing-bundle-core.js';
+import { validateCartCheckoutRule, validateCartListingBundle } from './cart-listing-bundle-core.js';
 import { runPrintWrite } from './print-write-shell.js';
 import type { RareAuthRequestOptions } from './types/account.js';
 import { cartCatalogPage } from './cart-pagination-core.js';
@@ -38,6 +38,7 @@ import type {
   CartCheckoutPreviewWire,
   CartListingIntent,
   CartListingBundle,
+  CartCheckoutRule,
   CartListingPreviewWire,
   CartListingRootArtifactWire,
   CreateCartProduct,
@@ -232,6 +233,23 @@ export function createCartApiNamespace(
           result.value.nftListingDigest.toLowerCase() !== nftListingDigest.toLowerCase() ||
           result.value.printListingDigest.toLowerCase() !== printListingDigest.toLowerCase()) {
         throw new Error('Rare API returned a mismatched Cart listing bundle.');
+      }
+      return result.value;
+    },
+    setCheckoutRule: async (rule: CartCheckoutRule, options: RareAuthRequestOptions = {}): Promise<CartCheckoutRule> => {
+      const planned = validateCartCheckoutRule(rule);
+      if (!planned.valid) throw new Error(planned.message);
+      const saved = await getWrappedData<unknown>(
+        authenticatedClient.PUT('/v1/cart/listings/{listingDigest}/checkout-rule', {
+          params: { path: { listingDigest: planned.listingDigest }, query: { chainId, cartAddress: cartAddress() } },
+          body: planned.value,
+          signal: options.signal,
+        }),
+        'Rare API did not return the Cart checkout rule.',
+      );
+      const result = validateCartCheckoutRule(saved);
+      if (!result.valid || JSON.stringify(result.value) !== JSON.stringify(planned.value)) {
+        throw new Error('Rare API returned a mismatched Cart checkout rule.');
       }
       return result.value;
     },

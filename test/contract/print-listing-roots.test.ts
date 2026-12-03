@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createPublicClient, http, zeroAddress } from 'viem';
 import { sepolia } from 'viem/chains';
 import { getCartAddress } from '../../src/sdk/contracts.js';
-import { createRareClient, type ArtworkPrintListingRoots } from '../../src/sdk/index.js';
+import { createRareClient, type ArtworkPrintListingRoots, type CartCheckoutRule } from '../../src/sdk/index.js';
 import { createMemoryAccountSessionStore } from '../../src/sdk/account-session-store.js';
 
 const origin = 'https://prints.example';
@@ -81,6 +81,47 @@ describe('Cart listing bundle', () => {
       data: { ...bundle, mode: 'PRINT_REQUIRES_NFT' },
     }));
     await expect(rare.cart.listing.setBundle(bundle)).rejects.toThrow('mismatched Cart listing bundle');
+  });
+});
+
+describe('Cart checkout rules', () => {
+  const thirdDigest = '0x3333333333333333333333333333333333333333333333333333333333333333';
+  const requirements = [{ listingDigest: rootDigest, quantity: '1' }, { listingDigest: thirdDigest, quantity: '2' }];
+  const dependency = { kind: 'REQUIRES', triggerListingDigest: digest, requiredItems: requirements } as const;
+
+  it('sets a dependency with two prerequisites using the seller session', async () => {
+    const rare = await createClient(async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      expect(url.pathname).toBe(`/v1/cart/listings/${digest}/checkout-rule`);
+      expect(url.searchParams.get('chainId')).toBe(scope.chainId);
+      expect(url.searchParams.get('cartAddress')).toBe(getCartAddress('sepolia'));
+      expect(request.method).toBe('PUT');
+      expect(request.headers.get('authorization')).toBe('Bearer print-access');
+      expect(await request.json()).toEqual(dependency);
+      return Response.json({ data: dependency });
+    });
+    await expect(rare.cart.listing.setCheckoutRule(dependency)).resolves.toEqual(dependency);
+  });
+
+  it('chooses the same bundle member for retries regardless of item order', async () => {
+    const first = { listingDigest: digest, quantity: '1' };
+    const rest = [...requirements];
+    const rule: CartCheckoutRule = { kind: 'ALL_REQUIRED', items: [first, ...rest] };
+    const rare = await createClient(async (input, init) => {
+      const request = new Request(input, init);
+      expect(new URL(request.url).pathname).toBe(`/v1/cart/listings/${digest}/checkout-rule`);
+      expect(await request.json()).toEqual(rule);
+      return Response.json({ data: { ...rule, items: [...rest, first] } });
+    });
+    await expect(rare.cart.listing.setCheckoutRule({ ...rule, items: [...rest, first] })).resolves.toEqual(rule);
+  });
+
+  it('rejects a different saved quantity', async () => {
+    const rare = await createClient(async () => Response.json({
+      data: { ...dependency, requiredItems: [{ listingDigest: rootDigest, quantity: '3' }] },
+    }));
+    await expect(rare.cart.listing.setCheckoutRule(dependency)).rejects.toThrow('mismatched Cart checkout rule');
   });
 });
 
