@@ -160,6 +160,7 @@ export type CartNamespace = {
     };
     search: CartApiNamespace['listing']['search'];
     get: CartApiNamespace['listing']['get'];
+    lookup: CartApiNamespace['listing']['lookup'];
     getRoots: CartApiNamespace['listing']['getRoots'];
     setBundle: CartApiNamespace['listing']['setBundle'];
     bundle: CartApiNamespace['listing']['bundle'];

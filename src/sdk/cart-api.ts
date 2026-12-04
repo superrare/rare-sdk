@@ -16,9 +16,11 @@ import { generateCartListingSalt } from './cart-listing-shell.js';
 import { createPrintsNamespace } from './prints.js';
 import type { components as CartComponents } from '../data-access/cart-schema.js';
 import { validateCartCheckoutRecovery } from './cart-checkout-recovery-core.js';
+import { isCartListingLookupConsistent, validateCartListingLookup } from './cart-listing-lookup-core.js';
 import type {
   CartCheckoutIntentItem,
   CartApiListing,
+  CartApiListingLookupItem,
   CartApiListingRoot,
   CartApiListingRoots,
   CartApiListingSearchParams,
@@ -222,6 +224,21 @@ export function createCartApiNamespace(
       client.GET(`/v1/cart/listings/${encodeURIComponent(listingDigest)}`, { params: { query: { chainId, cartAddress: cartAddress() } } }),
       'Rare API did not return the Cart Listing.',
     ),
+    lookup: async (listingDigests: readonly Hex[]): Promise<CartApiListingLookupItem[]> => {
+      const invalid = validateCartListingLookup(listingDigests);
+      if (invalid !== undefined) throw new Error(invalid);
+      const deployment = cartAddress();
+      const items = await getWrappedData<CartApiListingLookupItem[]>(
+        apiClient.POST('/v1/cart/listings/lookup', {
+          body: { chainId, cartAddress: deployment, listingDigests: [...listingDigests] },
+        }),
+        'Rare API did not return the Cart Listings.',
+      );
+      if (!isCartListingLookupConsistent(listingDigests, { chainId, cartAddress: deployment }, items)) {
+        throw new Error('Rare API returned Cart Listings that do not match the lookup.');
+      }
+      return items;
+    },
     getRoots: async (listingDigest: Hex, options: RareAuthRequestOptions = {}): Promise<CartApiListingRoots> => {
       if (!isHash(listingDigest)) throw new Error('Provide a valid Cart listing digest.');
       const deployment = cartAddress();
@@ -593,7 +610,7 @@ export function createCartCommerceClient(options: RareApiOptions & { chainId: Ca
   const { checkout, listing, wire } = createCartApiNamespace(options, options);
   const prints = createPrintsNamespace({ apiBaseUrl: options.baseUrl, apiFetch: options.fetch });
   return {
-    listings: { get: listing.get, search: listing.search },
+    listings: { get: listing.get, lookup: listing.lookup, search: listing.search },
     skus: { get: wire.sku },
     prints: { drops: { get: prints.drops.get }, products: { get: prints.products.get } },
     checkout: {
