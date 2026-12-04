@@ -221,6 +221,7 @@ export function createCartNamespace(
       publish: publishListing,
       search: api.listing.search,
       get: api.listing.get,
+      lookup: api.listing.lookup,
       getRoots: api.listing.getRoots,
       setBundle: api.listing.setBundle,
       bundle: api.listing.bundle,

@@ -131,6 +131,16 @@ export type CartApiListing = {
   metadata: CartApiCatalogMetadata;
 };
 
+export type CartApiListingPresentation = {
+  title: string | null;
+  imageUrl: string | null;
+  print: { dropId: string; paper: string | null; size: string | null } | null;
+};
+
+export type CartApiListingLookupItem = Omit<CartApiListing, 'authorized'> & {
+  presentation: CartApiListingPresentation;
+};
+
 export type CartApiListingRoot = {
   chainId: string;
   cart: Address;
@@ -459,6 +469,7 @@ export type CartApiNamespace = {
     preview: (intent: CartListingIntent) => Promise<CartListing[]>;
     search: (params?: CartApiListingSearchParams) => Promise<CartApiListingSearchResult>;
     get: (listingDigest: Hex) => Promise<CartApiListing>;
+    lookup: (listingDigests: readonly Hex[]) => Promise<CartApiListingLookupItem[]>;
     getRoots: (listingDigest: Hex, options?: RareAuthRequestOptions) => Promise<CartApiListingRoots>;
     setBundle: (bundle: CartListingBundle, options?: RareAuthRequestOptions) => Promise<CartListingBundle>;
     bundle: (items: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions) => Promise<CartCheckoutRule>;
