@@ -4937,6 +4937,7 @@ export interface components {
                     fulfillmentKind: string;
                     title: string | null;
                     specificationId: string | null;
+                    imageUri?: string | null;
                     tokenContract: string | null;
                     tokenId: string | null;
                     displayUnitPrice: string | null;

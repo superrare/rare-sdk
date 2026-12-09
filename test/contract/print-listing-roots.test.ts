@@ -38,7 +38,7 @@ describe('Account Cart listing roots', () => {
         ...scope, rootDigest, deadline: '2030-01-01T00:00:00.000Z', cancelled: false,
         listings: [{
           listingDigest: digest, sku: digest, fulfillmentKind: '1', title: 'Print',
-          specificationId: 'GLOBAL-FAP-8X8', tokenContract: null, tokenId: null,
+          specificationId: 'GLOBAL-FAP-8X8', imageUri: 'ipfs://listing-preview', tokenContract: null, tokenId: null,
           displayUnitPrice: '100', settlementCurrency: zeroAddress,
           settlementCurrencySymbol: 'ETH', settlementCurrencyDecimals: 18,
         }],

@@ -22,6 +22,7 @@ export const cartAccountListingRootsSchema = z.object({
       fulfillmentKind: integer,
       title: z.string().nullable(),
       specificationId: z.string().nullable(),
+      imageUri: z.string().nullable().optional(),
       tokenContract: address.nullable(),
       tokenId: integer.nullable(),
       displayUnitPrice: integer.nullable(),
