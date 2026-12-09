@@ -3057,6 +3057,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cart/listing-roots/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the account’s Cart listing roots and their listings */
+        get: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The account’s recorded listing roots */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["CartAccountListingRoots"];
+                        };
+                    };
+                };
+                /** @description Invalid Cart request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart account authentication is required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart resource not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Commerce request body read timed out */
+                408: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request conflicts with current state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Commerce request exceeds the request byte budget */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request cannot be executed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart request failed */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+                /** @description Cart dependency is unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CartErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cart/listings/search": {
         parameters: {
             query?: never;
@@ -4800,6 +4921,31 @@ export interface components {
             printListingDigest: string;
             /** @enum {string} */
             mode: "PRINT_REQUIRES_NFT" | "BOTH_REQUIRED";
+        };
+        CartAccountListingRoots: {
+            roots: {
+                rootDigest: string;
+                seller: string;
+                chainId: string | number;
+                cartAddress: string;
+                /** Format: date-time */
+                deadline: string;
+                cancelled: boolean;
+                listings: {
+                    listingDigest: string;
+                    sku: string;
+                    fulfillmentKind: string;
+                    title: string | null;
+                    specificationId: string | null;
+                    tokenContract: string | null;
+                    tokenId: string | null;
+                    displayUnitPrice: string | null;
+                    settlementCurrency: string | null;
+                    settlementCurrencySymbol: string | null;
+                    settlementCurrencyDecimals: number | null;
+                }[];
+            }[];
+            nextCursor: string | null;
         };
         CartListingRootsLookup: {
             chainId: string | number;

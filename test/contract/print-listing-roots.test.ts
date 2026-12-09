@@ -31,6 +31,33 @@ async function createClient(apiFetch: typeof fetch) {
   });
 }
 
+describe('Account Cart listing roots', () => {
+  it('uses the account session and pages across deployments', async () => {
+    const data = {
+      roots: [{
+        ...scope, rootDigest, deadline: '2030-01-01T00:00:00.000Z', cancelled: false,
+        listings: [{
+          listingDigest: digest, sku: digest, fulfillmentKind: '1', title: 'Print',
+          specificationId: 'GLOBAL-FAP-8X8', tokenContract: null, tokenId: null,
+          displayUnitPrice: '100', settlementCurrency: zeroAddress,
+          settlementCurrencySymbol: 'ETH', settlementCurrencyDecimals: 18,
+        }],
+      }],
+      nextCursor: '5',
+    };
+    const rare = await createClient(async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      expect(url.pathname).toBe('/v1/cart/listing-roots/mine');
+      expect(url.search).toBe('?cursor=10');
+      expect(request.headers.get('authorization')).toBe('Bearer print-access');
+      return Response.json({ data });
+    });
+
+    await expect(rare.cart.listing.listRoots({ cursor: '10' })).resolves.toEqual(data);
+  });
+});
+
 describe('Cart listing roots by digest', () => {
   it('uses the authenticated Cart deployment and requires no NFT identifier', async () => {
     const cartAddress = getCartAddress('sepolia');

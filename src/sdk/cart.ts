@@ -222,6 +222,7 @@ export function createCartNamespace(
       search: api.listing.search,
       get: api.listing.get,
       getRoots: api.listing.getRoots,
+      listRoots: api.listing.listRoots,
       setBundle: api.listing.setBundle,
       bundle: api.listing.bundle,
       require: api.listing.require,
