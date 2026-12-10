@@ -139,7 +139,37 @@ export type CartListingPublishResult = {
 export type CartValidationIssue = { code: string; field: string; message: string };
 export type CartValidationResult<T> = { isValid: true; value: T } | { isValid: false; issues: CartValidationIssue[] };
 
+export type DomainRegistrationInput = { label: string; terms: number; recipient: Address };
+export type DomainRegistrationQuote = DomainRegistrationInput & {
+  chainId: string;
+  cartAddress: Address;
+  registry: Address;
+  tokenId: string;
+  paymentCurrency: Address;
+  /** Raw USDC units as a decimal string. */
+  paymentAmount: string;
+};
+export type DomainRegistrationParams = {
+  quote: DomainRegistrationQuote;
+  /** A UUID v4. Keep the same key when retrying the same registration. */
+  idempotencyKey: string;
+  autoApprove?: boolean;
+};
+export type DomainRegistrationResult = DomainRegistrationInput & {
+  txHash: Hash;
+  receipt: TransactionReceipt;
+  approvalTxHash?: Hash;
+  orderId: Hex;
+  registry: Address;
+  tokenId: string;
+  expiresAt: string;
+};
+
 export type CartNamespace = {
+  domains: {
+    quote: (input: DomainRegistrationInput) => Promise<DomainRegistrationQuote>;
+    register: (params: DomainRegistrationParams) => Promise<DomainRegistrationResult>;
+  };
   purchaseEligibility: PurchaseEligibilityNamespace;
   orders: CartOrdersNamespace;
   catalog: {

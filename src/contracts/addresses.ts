@@ -63,6 +63,7 @@ export type ContractAddresses = {
   cart?: Address;
   cartLens?: Address;
   cartHashes?: Address;
+  subdomainRegistrar?: Address;
 };
 
 export type CanonicalV4Pools = {
@@ -92,6 +93,7 @@ export const contractAddresses: Partial<Record<SupportedChain, ContractAddresses
     swapRouter: getAddress('0x429c3Ee66E7f6CDA12C5BadE4104aF3277aA2305'),
     v4Quoter: getAddress('0x61B3f2011A92d183C7dbaDBdA940a7555Ccf9227'),
     cart: getAddress('0xACfF2622f53f360274df3014DC135EfDC058786B'),
+    subdomainRegistrar: getAddress('0x43ba6969836e2a9736EcA005b5c9f51b3c936725'),
     cartLens: getAddress('0xD9f2ED84317D517fc8e393227D76c63227e3f823'),
     cartHashes: getAddress('0xD0e7aeE76485Bb3D6af3aBa187014DC636afF12A'),
   },

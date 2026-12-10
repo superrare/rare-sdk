@@ -7,6 +7,7 @@ import { createCartApiClient } from '../data-access/client.js';
 import type { RareApiOptions } from './api.js';
 import type {
   CartFulfillmentKind,
+  DomainRegistrationInput,
   CartListing,
   CartListingRoot,
   CartListingRootArtifact,
@@ -65,6 +66,10 @@ type CartCheckoutRecoveryWire = Omit<CartCheckoutRecovery, 'preparedPurchase'> &
 };
 
 type CartApiOperations = CartApiNamespace & {
+  domainRegistration: {
+    quote: (input: DomainRegistrationInput) => Promise<unknown>;
+    prepare: (input: DomainRegistrationInput, expectedPaymentAmount: string, idempotencyKey: string) => Promise<CartApiPreparedPurchase>;
+  };
   wire: {
     prepare: PrepareCartRequest;
     recover: (idempotencyKey: string) => Promise<CartCheckoutRecoveryWire>;
@@ -402,6 +407,22 @@ export function createCartApiNamespace(
 
   return {
     catalog, listing, checkout,
+    domainRegistration: {
+      quote: (input) => getWrappedData<unknown>(
+        client.POST('/v1/cart/domains/registration/quote', { params: { query: { chainId } }, body: input }),
+        'Rare API did not return a domain registration quote.',
+      ),
+      prepare: async (input, expectedPaymentAmount, idempotencyKey) => normalizePreparedPurchase(
+        await getWrappedData<CartApiPreparedPurchaseWire>(
+          protectedClient.POST('/v1/cart/domains/registration/prepare', {
+            params: { query: { chainId } },
+            headers: { 'idempotency-key': idempotencyKey },
+            body: { ...input, expectedPaymentAmount },
+          }),
+          'Rare API did not return a signed domain registration.',
+        ),
+      ),
+    },
     wire: {
       prepare: prepareRequest,
       recover: recoverRequest,

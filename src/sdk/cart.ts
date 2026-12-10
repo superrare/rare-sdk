@@ -5,7 +5,7 @@ import type { CartListingPublishParams, CartListingPublishResult, CartPrintListi
 import { erc20Abi, getAddress, isAddressEqual, parseEventLogs, type Address, type Hash, type Hex, type PublicClient, type TransactionReceipt } from 'viem';
 import { cartAbi } from '../contracts/abis/cart.js';
 import { cartLensAbi } from '../contracts/abis/cart-lens.js';
-import { ETH_ADDRESS, type SupportedChain } from '../contracts/addresses.js';
+import { ETH_ADDRESS, resolveCurrency, type SupportedChain } from '../contracts/addresses.js';
 import { approvalAbi, NftApprovalRequiredError, runWithApprovalSideEffectAlert, waitForApprovalState } from './approvals-shell.js';
 import { buildCartListingRootArtifact, cartDomain, cartMaximumCheckoutGas, planCartCheckoutGas, hashCartListing, hashCartListingRoot, hashCartOrder, parseCartListingRootArtifact, validateCartCheckoutIntent, validateCartCheckoutPreparationForPurchase, validateCartListingIntent, validateCartSettledOrderLines, validateCartApprovedSwapOutputs } from './cart-core.js';
 import { assertSufficientPaymentBalance, PaymentApprovalRequiredError, preparePaymentAmountForSpender } from './payments-shell.js';
@@ -18,6 +18,12 @@ import { validateCartListingPublication } from './cart-listing-publication-core.
 import { createCartApiNamespace } from './cart-api.js';
 import { createCartRoutingNamespace } from './cart-routing.js';
 import { createEligibilityNamespace } from './eligibility.js';
+import {
+  normalizeDomainRegistrationInput,
+  normalizeDomainRegistrationQuote,
+  readDomainRegistrationExpiry,
+  validatePreparedDomainRegistration,
+} from './cart-domain-registration-core.js';
 
 export type * from './types/cart.js';
 export type * from './types/cart-api.js';
@@ -49,7 +55,7 @@ export function createCartNamespace(
   config: RareClientConfig,
   chain: SupportedChain,
   chainId: number,
-  addresses: { cart?: Address; cartLens?: Address },
+  addresses: { cart?: Address; cartLens?: Address; subdomainRegistrar?: Address },
   getPrintPreparation: PrintsNamespace['listings']['getPreparation'],
   authenticatedFetch?: typeof globalThis.fetch,
 ): Omit<CartNamespace, 'orders'> {
@@ -192,7 +198,66 @@ export function createCartNamespace(
     return api.checkout.preview({ ...validation.value, items });
   };
 
+  const registrationScope = () => {
+    if (!addresses.subdomainRegistrar) {
+      throw new CartPreparationError('registration_unavailable', `Domain registration is unavailable on "${chain}".`);
+    }
+    return {
+      chainId: chainId.toString(),
+      cartAddress: requireCart(),
+      registry: addresses.subdomainRegistrar,
+      paymentCurrency: resolveCurrency('usdc', chain),
+    };
+  };
+
   return {
+    domains: {
+      async quote(input) {
+        const scope = registrationScope();
+        const registration = normalizeDomainRegistrationInput(input);
+        if (!registration) {
+          throw new CartPreparationError('invalid_intent', 'Provide a valid domain label, one to three terms, and a recipient wallet.');
+        }
+        const wire = await api.domainRegistration.quote(registration);
+        const quote = normalizeDomainRegistrationQuote(wire, scope, registration);
+        if (!quote) {
+          throw new CartPreparationError('invalid_quote', 'Rare API returned a quote that does not match the domain registration.');
+        }
+        return quote;
+      },
+      async register({ quote: inputQuote, idempotencyKey, autoApprove }) {
+        const scope = registrationScope();
+        const quote = normalizeDomainRegistrationQuote(inputQuote, scope);
+        if (!quote || typeof idempotencyKey !== 'string' ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+          throw new CartPreparationError('invalid_preparation', 'Use a valid registration quote and a UUID v4 idempotency key.');
+        }
+        const { accountAddress } = requireWallet(config);
+        await assertSufficientPaymentBalance(publicClient, {
+          account: accountAddress,
+          currency: quote.paymentCurrency,
+          requiredAmount: BigInt(quote.paymentAmount),
+        });
+        const { label, terms, recipient, tokenId, registry } = quote;
+        const prepared = await api.domainRegistration.prepare({ label, terms, recipient }, quote.paymentAmount, idempotencyKey);
+        const validation = validatePreparedDomainRegistration(prepared, quote, BigInt(Math.floor(Date.now() / 1000)));
+        if (!validation.valid) throw new CartPreparationError('quote_changed', validation.message);
+        const { txHash, receipt, orderId, approvalTxHash } = await executeCartCheckout(
+          publicClient, config, chainId, scope.cartAddress, addresses.cartLens,
+          { ...prepared.executePurchase, autoApprove: autoApprove === true },
+          { exactApproval: true },
+        );
+        const expiresAt = readDomainRegistrationExpiry(receipt.logs, quote);
+        if (expiresAt === undefined) {
+          throw new CartVerificationError(
+            'The registration transaction receipt did not contain the expected domain and recipient.',
+            { txHash, orderId, cart: scope.cartAddress },
+          );
+        }
+        return { txHash, receipt, orderId, tokenId, registry, label, terms, recipient, expiresAt,
+          ...(approvalTxHash === undefined ? {} : { approvalTxHash }) };
+      },
+    },
     purchaseEligibility: createEligibilityNamespace(config, { chainId: chainId.toString(), cartAddress: requireCart }, authenticatedFetch),
     catalog: { products: api.catalog.products, variants: api.catalog.variants },
     approval: {
@@ -364,7 +429,7 @@ async function authorizeCartCheckout(
   return preparedPurchase;
 }
 
-async function executeCartCheckout(publicClient: PublicClient, config: RareClientConfig, chainId: number, cart: Address, lens: Address | undefined, params: CartCheckoutParams) {
+async function executeCartCheckout(publicClient: PublicClient, config: RareClientConfig, chainId: number, cart: Address, lens: Address | undefined, params: CartCheckoutParams, paymentOptions?: { exactApproval?: boolean }) {
   const { walletClient, account, accountAddress } = requireWallet(config);
   await assertSufficientPaymentBalance(publicClient, {
     account: accountAddress,
@@ -378,7 +443,8 @@ async function executeCartCheckout(publicClient: PublicClient, config: RareClien
     if (invalidListing) throw new CartPreparationError(`lens_${invalidListing.code}`, 'Cart Lens rejected a Listing authorization.', invalidListing);
   }
   const payment = await preparePaymentAmountForSpender({ publicClient, walletClient, account, accountAddress,
-    spenderAddress: cart, currency: params.order.paymentCurrency, requiredAmount: params.order.paymentAmount, autoApprove: params.autoApprove });
+    spenderAddress: cart, currency: params.order.paymentCurrency, requiredAmount: params.order.paymentAmount,
+    autoApprove: params.autoApprove, exactApproval: paymentOptions?.exactApproval });
   return runWithApprovalSideEffectAlert({ operation: 'cart checkout', approvals: [{ type: 'erc20', approvalTxHash: payment.approvalTxHash,
     target: params.order.paymentCurrency, spender: cart }], run: async () => {
       const simulation = await simulateCartCheckout(publicClient, cart, accountAddress, payment.value, params, 'Cart checkout simulation failed.');
