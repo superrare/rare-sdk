@@ -281,6 +281,7 @@ export async function preparePaymentAmountForSpender(opts: {
   currency: Address;
   requiredAmount: bigint;
   autoApprove?: boolean;
+  exactApproval?: boolean;
 }): Promise<{
   value: bigint;
   requiredAmount: bigint;
@@ -328,7 +329,7 @@ export async function preparePaymentAmountForSpender(opts: {
     address: currency,
     abi: erc20Abi,
     functionName: 'approve',
-    args: [spenderAddress, maxUint256],
+    args: [spenderAddress, opts.exactApproval === true ? requiredAmount : maxUint256],
     account,
     chain: undefined,
   });
