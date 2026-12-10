@@ -223,12 +223,14 @@ export function createCartApiNamespace(
       client.GET(`/v1/cart/listings/${encodeURIComponent(listingDigest)}`, { params: { query: { chainId, cartAddress: cartAddress() } } }),
       'Rare API did not return the Cart Listing.',
     ),
-    listRoots: async ({ cursor }: { cursor?: string } = {}, { signal }: RareAuthRequestOptions = {}) => {
-      const page = await getWrappedData<unknown>(
-        authenticatedClient.GET('/v1/cart/listing-roots/mine', { params: { query: { cursor } }, signal }),
-        'Rare API did not return the account’s Cart listing roots.',
-      );
-      return cartAccountListingRootsSchema.parse(page);
+    roots: {
+      listMine: async ({ cursor }: { cursor?: string } = {}, { signal }: RareAuthRequestOptions = {}) => {
+        const page = await getWrappedData<unknown>(
+          authenticatedClient.GET('/v1/cart/listing-roots/mine', { params: { query: { cursor } }, signal }),
+          'Rare API did not return the account’s Cart listing roots.',
+        );
+        return cartAccountListingRootsSchema.parse(page);
+      },
     },
     getRoots: async (listingDigest: Hex, options: RareAuthRequestOptions = {}): Promise<CartApiListingRoots> => {
       if (!isHash(listingDigest)) throw new Error('Provide a valid Cart listing digest.');

@@ -1048,6 +1048,13 @@ The Cart client supplies the chain and Cart address. The lookup returns recorded
 root digests, regardless of their on-chain status. Canceling a root affects all
 listings it authorizes.
 
+List the signed-in account's Cart roots across deployments. Pass the returned
+`nextCursor` to load the next page.
+
+```ts
+const page = await rare.cart.listing.roots.listMine({ cursor });
+```
+
 Bundle published Cart listings from the same seller and deployment. Use
 `require()` when only the first listing needs other items in its checkout.
 

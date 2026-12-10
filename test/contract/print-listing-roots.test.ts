@@ -54,7 +54,7 @@ describe('Account Cart listing roots', () => {
       return Response.json({ data });
     });
 
-    await expect(rare.cart.listing.listRoots({ cursor: '10' })).resolves.toEqual(data);
+    await expect(rare.cart.listing.roots.listMine({ cursor: '10' })).resolves.toEqual(data);
   });
 });
 

@@ -463,7 +463,10 @@ export type CartApiNamespace = {
     get: (listingDigest: Hex) => Promise<CartApiListing>;
     getRoots: (listingDigest: Hex, options?: RareAuthRequestOptions) => Promise<CartApiListingRoots>;
     /** List all recorded roots for linked selling wallets across networks, including every listing in each root. */
-    listRoots: (params?: { cursor?: string }, options?: RareAuthRequestOptions) => Promise<CartAccountListingRootsPage>;
+    roots: {
+      /** List the signed-in account's roots, including canceled roots. */
+      listMine: (params?: { cursor?: string }, options?: RareAuthRequestOptions) => Promise<CartAccountListingRootsPage>;
+    };
     setBundle: (bundle: CartListingBundle, options?: RareAuthRequestOptions) => Promise<CartListingBundle>;
     bundle: (items: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions) => Promise<CartCheckoutRule>;
     require: (listingDigest: Hex, requiredItems: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions) => Promise<CartCheckoutRule>;
