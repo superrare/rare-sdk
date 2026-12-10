@@ -1,3 +1,4 @@
+import { cartAccountListingRootsSchema } from './cart-account-listing-roots-core.js';
 import { validateCartCheckoutRule, validateCartListingBundle } from './cart-listing-bundle-core.js';
 import { runPrintWrite } from './print-write-shell.js';
 import type { RareAuthRequestOptions } from './types/account.js';
@@ -222,6 +223,15 @@ export function createCartApiNamespace(
       client.GET(`/v1/cart/listings/${encodeURIComponent(listingDigest)}`, { params: { query: { chainId, cartAddress: cartAddress() } } }),
       'Rare API did not return the Cart Listing.',
     ),
+    roots: {
+      listMine: async ({ cursor }: { cursor?: string } = {}, { signal }: RareAuthRequestOptions = {}) => {
+        const page = await getWrappedData<unknown>(
+          authenticatedClient.GET('/v1/cart/listing-roots/mine', { params: { query: { cursor } }, signal }),
+          'Rare API did not return the account’s Cart listing roots.',
+        );
+        return cartAccountListingRootsSchema.parse(page);
+      },
+    },
     getRoots: async (listingDigest: Hex, options: RareAuthRequestOptions = {}): Promise<CartApiListingRoots> => {
       if (!isHash(listingDigest)) throw new Error('Provide a valid Cart listing digest.');
       const deployment = cartAddress();

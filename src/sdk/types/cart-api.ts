@@ -1,3 +1,5 @@
+import type { CartAccountListingRootsPage } from '../cart-account-listing-roots-core.js';
+export type { CartAccountListingRootsPage } from '../cart-account-listing-roots-core.js';
 import type { RareAuthRequestOptions } from './account.js';
 import type { CartSplit } from './cart.js';
 import type { Address, Hex } from 'viem';
@@ -460,6 +462,11 @@ export type CartApiNamespace = {
     search: (params?: CartApiListingSearchParams) => Promise<CartApiListingSearchResult>;
     get: (listingDigest: Hex) => Promise<CartApiListing>;
     getRoots: (listingDigest: Hex, options?: RareAuthRequestOptions) => Promise<CartApiListingRoots>;
+    /** List all recorded roots for linked selling wallets across networks, including every listing in each root. */
+    roots: {
+      /** List the signed-in account's roots, including canceled roots. */
+      listMine: (params?: { cursor?: string }, options?: RareAuthRequestOptions) => Promise<CartAccountListingRootsPage>;
+    };
     setBundle: (bundle: CartListingBundle, options?: RareAuthRequestOptions) => Promise<CartListingBundle>;
     bundle: (items: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions) => Promise<CartCheckoutRule>;
     require: (listingDigest: Hex, requiredItems: readonly CartCheckoutRuleItem[], options?: RareAuthRequestOptions) => Promise<CartCheckoutRule>;
