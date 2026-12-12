@@ -129,6 +129,10 @@ export type CartPrintListingPublishParams = Omit<CartListingPublishParams, 'prep
   | { printPreparations: PrintListingPreparation | readonly PrintListingPreparation[]; printPreparationId?: never }
   | { printPreparationId: string; printPreparations?: never }
 );
+/** Publish one NFT and one print under one signature, both required at checkout. */
+export type CartBundlePublishParams = Omit<CartListingPublishParams, 'preparation'> & {
+  bundle: { nft: CartListingPreparation; print: PrintListingPreparation };
+};
 export type CartListingPublishResult = {
   preparation: CartListingPreparation;
   signedArtifact: CartListingRootArtifact & { signature: Hex };
@@ -156,6 +160,7 @@ export type CartNamespace = {
     prepare: (intent: CartListingIntent) => Promise<CartListingPreparation>;
     publish: {
       (params: CartListingPublishParams): Promise<CartListingPublishResult>;
+      (params: CartBundlePublishParams): Promise<Omit<CartListingPublishResult, 'preparation'>>;
       (params: CartPrintListingPublishParams): Promise<Omit<CartListingPublishResult, 'preparation'>>;
     };
     search: CartApiNamespace['listing']['search'];

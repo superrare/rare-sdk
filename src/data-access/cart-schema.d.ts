@@ -5238,6 +5238,7 @@ export interface components {
             invalidatedAt?: string | null;
         };
         CartListingPublicationRequest: components["schemas"]["CartListingRootIngestionRequest"] | {
+            bundleWith?: components["schemas"]["CartListingPreparationItem"];
             artifact: components["schemas"]["CartListingRootIngestionRequest"]["artifact"];
             preparationIds: string[];
         };
