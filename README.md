@@ -1055,6 +1055,19 @@ List the signed-in account's Cart roots across deployments. Pass the returned
 const page = await rare.cart.listing.roots.listMine({ cursor });
 ```
 
+To sell one new NFT listing with one new print, prepare both first and sign once.
+Rare API saves the two listings and their one-for-one purchase rule together.
+Use fresh listing salts for each new bundle. To retry a lost response, pass
+the original preparations and the saved `signedArtifact` to the same call.
+
+```ts
+const nft = await rare.cart.listing.prepare(nftIntent);
+const { signedArtifact } = await rare.cart.listing.publish({
+  bundle: { nft, print: printPreparation },
+  onSigned: saveSignedArtifact,
+});
+```
+
 Bundle published Cart listings from the same seller and deployment. Use
 `require()` when only the first listing needs other items in its checkout.
 

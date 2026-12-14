@@ -38,6 +38,7 @@ import type {
   CartVariantSearchParams,
   CartCheckoutPreviewWire,
   CartListingIntent,
+  CartListingIntentItem,
   CartListingBundle,
   CartCheckoutRule,
   CartCheckoutRuleItem,
@@ -77,6 +78,22 @@ type CartApiScope = {
   chainId: CartChainId;
   cartAddress?: Address;
 };
+
+function listingTerms(item: CartListingIntentItem, artifact: CartListingRootArtifact, index: number) {
+  const entry = artifact.entries[index];
+  if (entry === undefined) throw new Error('Missing signed listing.');
+  return {
+    listingSalt: entry.listing.listingSalt,
+    sku: entry.listing.sku,
+    ...(item.fulfillmentKind === undefined ? {} : { fulfillmentKind: item.fulfillmentKind }),
+    settlementCurrency: item.settlementCurrency,
+    displayUnitPrice: item.unitPrice.toString(),
+    availableQuantity: item.quantity.toString(),
+    ...(item.maxQuantityPerCheckout === undefined ? {} : { maxQuantityPerCheckout: item.maxQuantityPerCheckout.toString() }),
+    ...(item.paymentRecipient === undefined ? {} : { paymentRecipient: item.paymentRecipient }),
+    splits: (item.splits ?? []).map(split => ({...split,recipient:getAddress(split.recipient)})),
+  };
+}
 
 export function createCartApiNamespace(
   options: RareApiOptions,
@@ -287,9 +304,10 @@ export function createCartApiNamespace(
       }),
       'Rare API did not return the invalidated Cart Listing.',
     ),
-    publishPrintPreparations: async (preparationIds: string[], artifact: CartListingRootArtifact & { signature: Hex }): Promise<CartApiListingRoot> => {
+    publishPrintPreparations: async (preparationIds: string[], artifact: CartListingRootArtifact & { signature: Hex }, bundleWith?: CartListingIntentItem): Promise<CartApiListingRoot> => {
       const result = await runPrintWrite(request => authenticatedClient.POST('/v1/cart/listing-roots', {
-        ...request, body: { preparationIds, artifact: toCartListingRootArtifactWire(artifact) },
+        ...request, body: { preparationIds, artifact: toCartListingRootArtifactWire(artifact),
+          ...(bundleWith === undefined ? {} : { bundleWith: listingTerms(bundleWith, artifact, 0) }) },
       }));
       const { root, signature } = result;
       if (!isHex(root.listingsRoot) || !isHex(signature)) throw new Error('Rare API returned an invalid signed Cart Listing Root.');
@@ -303,17 +321,7 @@ export function createCartApiNamespace(
         intent: {
           seller: intent.seller,
           deadline: intent.deadline.toString(),
-          listings: intent.listings.map((item, index) => ({
-            listingSalt: artifact.entries[index]?.listing.listingSalt,
-            sku: artifact.entries[index]?.listing.sku,
-            ...(item.fulfillmentKind === undefined ? {} : { fulfillmentKind: item.fulfillmentKind }),
-            settlementCurrency: item.settlementCurrency,
-            displayUnitPrice: item.unitPrice.toString(),
-            availableQuantity: item.quantity.toString(),
-            ...(item.maxQuantityPerCheckout === undefined ? {} : { maxQuantityPerCheckout: item.maxQuantityPerCheckout.toString() }),
-            ...(item.paymentRecipient === undefined ? {} : { paymentRecipient: item.paymentRecipient }),
-            splits: (item.splits ?? []).map(split => ({...split,recipient:getAddress(split.recipient)})),
-          })),
+          listings: intent.listings.map((item, index) => listingTerms(item, artifact, index)),
         },
       } }),
       'Rare API did not return the ingested Cart Listing Root.',

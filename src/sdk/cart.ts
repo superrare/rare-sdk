@@ -1,7 +1,7 @@
 import type { PrintsNamespace } from './types/prints.js';
 import { printBatchInputDigest } from './prints-batch-core.js';
 import { parsePrintListingTerms } from './prints-core.js';
-import type { CartListingPublishParams, CartListingPublishResult, CartPrintListingPublishParams } from './types/cart.js';
+import type { CartBundlePublishParams, CartListingPublishParams, CartListingPublishResult, CartPrintListingPublishParams } from './types/cart.js';
 import { erc20Abi, getAddress, isAddressEqual, parseEventLogs, type Address, type Hash, type Hex, type PublicClient, type TransactionReceipt } from 'viem';
 import { cartAbi } from '../contracts/abis/cart.js';
 import { cartLensAbi } from '../contracts/abis/cart-lens.js';
@@ -14,7 +14,7 @@ import type { RareClientConfig } from './types/client.js';
 import type { CartApiPreparedPurchase, CartCheckoutIntent, CartCheckoutPreparation, CartCheckoutQuote } from './types/cart-api.js';
 import { cartFulfillmentKinds, type CartCheckoutAuthorization, type CartCheckoutParams, type CartListing, type CartNamespace, type CartPurchaseParams, type CartPurchaseResult } from './types/cart.js';
 import { requireWallet } from './wallet-shell.js';
-import { validateCartListingPublication } from './cart-listing-publication-core.js';
+import { buildPrintBundleRoot, validateCartListingPublication } from './cart-listing-publication-core.js';
 import { createCartApiNamespace } from './cart-api.js';
 import { createCartRoutingNamespace } from './cart-routing.js';
 import { createEligibilityNamespace } from './eligibility.js';
@@ -93,11 +93,13 @@ export function createCartNamespace(
   };
 
   async function publishListing(params: CartListingPublishParams): Promise<CartListingPublishResult>;
-  async function publishListing(params: CartPrintListingPublishParams): Promise<Omit<CartListingPublishResult, 'preparation'>>;
-  async function publishListing(params: CartListingPublishParams | CartPrintListingPublishParams) {
+  async function publishListing(params: CartPrintListingPublishParams | CartBundlePublishParams): Promise<Omit<CartListingPublishResult, 'preparation'>>;
+  async function publishListing(params: CartListingPublishParams | CartPrintListingPublishParams | CartBundlePublishParams) {
     const { walletClient, account, accountAddress } = requireWallet(config);
     const cart = requireCart();
-    const input = 'preparation' in params ? structuredClone(params.preparation)
+    const bundle = 'bundle' in params ? structuredClone(params.bundle.nft) : undefined;
+    const input = 'bundle' in params ? structuredClone(params.bundle.print)
+      : 'preparation' in params ? structuredClone(params.preparation)
       : params.printPreparationId === undefined ? structuredClone(params.printPreparations)
       : await getPrintPreparation(params.printPreparationId);
     if ('printPreparationId' in params && params.printPreparationId !== undefined && ('artifact' in input || Array.isArray(input) || !('id' in input) || input.id !== params.printPreparationId)) {
@@ -118,7 +120,7 @@ export function createCartNamespace(
         new Set(printPreparations.map(({ id }) => id)).size !== printPreparations.length)) {
       throw new Error('Publish between 1 and 10,000 distinct print preparations.');
     }
-    const recovery = 'preparation' in params ? undefined : params.recovery;
+    const recovery = 'preparation' in params || 'bundle' in params ? undefined : params.recovery;
     const recoveryKey = `publish:${printBatchInputDigest([chainId, cart, accountAddress, printPreparations.map(({ id }) => id)])}`;
     const saved = await recovery?.read(recoveryKey);
     const savedArtifact = saved === undefined ? undefined : parseCartListingRootArtifact(saved);
@@ -128,7 +130,9 @@ export function createCartNamespace(
       : { ...savedArtifact, signature: requirePrintPublicationSignature(savedArtifact.signature) };
     const deadline = printTerms.reduce<bigint | undefined>((minimum, terms) =>
       minimum === undefined || terms.deadline < minimum ? terms.deadline : minimum, undefined);
-    const artifact = preparation?.artifact ?? buildCartListingRootArtifact({
+    const scope = { chainId, cart, seller: accountAddress };
+    const artifact = bundle !== undefined ? buildPrintBundleRoot(bundle, printTerms, scope, retainedArtifact)
+      : preparation?.artifact ?? buildCartListingRootArtifact({
       listings: printTerms.map(({ listing }) => listing), chainId, cart,
       nonce: retainedArtifact === undefined
         ? await publicClient.readContract({ address: cart, abi: cartAbi, functionName: 'listingNonces', args: [accountAddress] })
@@ -139,7 +143,7 @@ export function createCartNamespace(
       throw new Error('Print Listing terms have expired. Prepare fresh terms before publishing.');
     }
     validateCartListingPublication(preparation ?? { artifact, intent: { seller: accountAddress, deadline: BigInt(artifact.root.deadline) } },
-      retainedArtifact, { chainId, cart, seller: accountAddress });
+      retainedArtifact, scope);
     if (!isAddressEqual(artifact.seller, accountAddress)) throw new Error('Listing Root signer does not match the connected seller.');
     const requiredApprovals = requiredCartApprovals(artifact.entries.map((entry) => ({
       ...entry.listing,
@@ -172,7 +176,7 @@ export function createCartNamespace(
       await recovery.save(recoveryKey, JSON.stringify(signedArtifact));
     await params.onSigned?.(structuredClone(signedArtifact));
     const publishedRoot = preparation === undefined
-      ? await api.listing.publishPrintPreparations(printPreparations.map(({ id }) => id), signedArtifact)
+      ? await api.listing.publishPrintPreparations(printPreparations.map(({ id }) => id), signedArtifact, bundle?.intent.listings[0])
       : await api.listing.publish(preparation.intent, signedArtifact);
     return { ...(preparation === undefined ? {} : { preparation }), signedArtifact, publishedRoot,
       approvalTxHashes: approvals.map(({ txHash }) => txHash),
