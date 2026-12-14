@@ -179,7 +179,13 @@ const registration = await rare.cart.domains.register({
 console.log(registration.tokenId, registration.expiresAt)
 ```
 
-Register with an authenticated Rare API session and a funded wallet. Keep the
+For renewals, call `rare.cart.domains.quote({ label, terms, recipient, operation: 'renew' })`
+with the current holder as recipient. Review the new Rare API price and pass that
+quote to `rare.cart.domains.renew` with a fresh idempotency key. Both methods
+accept `onSubmitted(hash)` to persist the Cart transaction before confirmation.
+Request a fresh quote if the lease generation or expiry changes.
+
+Check out with an authenticated Rare API session and a funded wallet. Keep the
 same idempotency key when retrying the same registration. The token ID stays a
 decimal string.
 

@@ -1,8 +1,8 @@
 import type { PrintsNamespace } from './types/prints.js';
 import { printBatchInputDigest } from './prints-batch-core.js';
 import { parsePrintListingTerms } from './prints-core.js';
-import type { CartBundlePublishParams, CartListingPublishParams, CartListingPublishResult, CartPrintListingPublishParams } from './types/cart.js';
-import { erc20Abi, getAddress, isAddressEqual, parseEventLogs, type Address, type Hash, type Hex, type PublicClient, type TransactionReceipt } from 'viem';
+import type { DomainRegistrationParams, DomainRegistrationResult, CartBundlePublishParams, CartListingPublishParams, CartListingPublishResult, CartPrintListingPublishParams } from './types/cart.js';
+import { zeroAddress, erc20Abi, getAddress, isAddressEqual, parseEventLogs, type Address, type Hash, type Hex, type PublicClient, type TransactionReceipt } from 'viem';
 import { cartAbi } from '../contracts/abis/cart.js';
 import { cartLensAbi } from '../contracts/abis/cart-lens.js';
 import { ETH_ADDRESS, resolveCurrency, type SupportedChain } from '../contracts/addresses.js';
@@ -22,6 +22,7 @@ import {
   normalizeDomainRegistrationInput,
   normalizeDomainRegistrationQuote,
   readDomainRegistrationExpiry,
+  registryAbi,
   validatePreparedDomainRegistration,
 } from './cart-domain-registration-core.js';
 
@@ -214,6 +215,60 @@ export function createCartNamespace(
     };
   };
 
+  async function purchaseDomain(
+    operation: 'register' | 'renew',
+    { quote: inputQuote, idempotencyKey, autoApprove, onSubmitted }: DomainRegistrationParams,
+  ): Promise<DomainRegistrationResult> {
+    const scope = registrationScope();
+    const quote = normalizeDomainRegistrationQuote(inputQuote, scope);
+    if (!quote || (quote.operation ?? 'register') !== operation || typeof idempotencyKey !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+      throw new CartPreparationError('invalid_preparation', 'Use a valid registration quote and a UUID v4 idempotency key.');
+    }
+    const { accountAddress } = requireWallet(config);
+    await assertSufficientPaymentBalance(publicClient, {
+      account: accountAddress,
+      currency: quote.paymentCurrency,
+      requiredAmount: BigInt(quote.paymentAmount),
+    });
+    const { label, terms, recipient, tokenId, registry } = quote;
+    const prepared = await api.domainRegistration.prepare({ label, terms, recipient, operation, generation: quote.generation, expiry: quote.expiry }, quote.paymentAmount, idempotencyKey);
+    const validation = validatePreparedDomainRegistration(prepared, quote, BigInt(Math.floor(Date.now() / 1000)));
+    if (!validation.valid) throw new CartPreparationError('quote_changed', validation.message);
+    const { txHash, receipt, orderId, approvalTxHash } = await executeCartCheckout(
+      publicClient, config, chainId, scope.cartAddress, addresses.cartLens,
+      { ...prepared.executePurchase, autoApprove: autoApprove === true },
+      {
+        exactApproval: true,
+        onSubmitted,
+        beforeSubmit: async () => {
+          const token = { address: registry, abi: registryAbi, args: [BigInt(tokenId)] } as const;
+          const [generation, expiry, holder] = await publicClient.multicall({
+            allowFailure: false,
+            contracts: [
+              { ...token, functionName: 'generation' },
+              { ...token, functionName: 'expiresAt' },
+              { ...token, functionName: 'renewableOwner' },
+            ],
+          });
+          if (generation.toString() !== quote.generation || expiry.toString() !== quote.expiry ||
+              !isAddressEqual(holder, operation === 'renew' ? recipient : zeroAddress)) {
+            throw new CartPreparationError('quote_changed', 'The lease changed. Request a new quote.');
+          }
+        },
+      },
+    );
+    const expiresAt = readDomainRegistrationExpiry(receipt.logs, quote);
+    if (expiresAt === undefined) {
+      throw new CartVerificationError(
+        'The registration transaction receipt did not contain the expected domain and recipient.',
+        { txHash, orderId, cart: scope.cartAddress },
+      );
+    }
+    return { operation, txHash, receipt, orderId, tokenId, registry, label, terms, recipient, expiresAt,
+      ...(approvalTxHash === undefined ? {} : { approvalTxHash }) };
+  }
+
   return {
     domains: {
       async quote(input) {
@@ -229,38 +284,8 @@ export function createCartNamespace(
         }
         return quote;
       },
-      async register({ quote: inputQuote, idempotencyKey, autoApprove }) {
-        const scope = registrationScope();
-        const quote = normalizeDomainRegistrationQuote(inputQuote, scope);
-        if (!quote || typeof idempotencyKey !== 'string' ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
-          throw new CartPreparationError('invalid_preparation', 'Use a valid registration quote and a UUID v4 idempotency key.');
-        }
-        const { accountAddress } = requireWallet(config);
-        await assertSufficientPaymentBalance(publicClient, {
-          account: accountAddress,
-          currency: quote.paymentCurrency,
-          requiredAmount: BigInt(quote.paymentAmount),
-        });
-        const { label, terms, recipient, tokenId, registry } = quote;
-        const prepared = await api.domainRegistration.prepare({ label, terms, recipient }, quote.paymentAmount, idempotencyKey);
-        const validation = validatePreparedDomainRegistration(prepared, quote, BigInt(Math.floor(Date.now() / 1000)));
-        if (!validation.valid) throw new CartPreparationError('quote_changed', validation.message);
-        const { txHash, receipt, orderId, approvalTxHash } = await executeCartCheckout(
-          publicClient, config, chainId, scope.cartAddress, addresses.cartLens,
-          { ...prepared.executePurchase, autoApprove: autoApprove === true },
-          { exactApproval: true },
-        );
-        const expiresAt = readDomainRegistrationExpiry(receipt.logs, quote);
-        if (expiresAt === undefined) {
-          throw new CartVerificationError(
-            'The registration transaction receipt did not contain the expected domain and recipient.',
-            { txHash, orderId, cart: scope.cartAddress },
-          );
-        }
-        return { txHash, receipt, orderId, tokenId, registry, label, terms, recipient, expiresAt,
-          ...(approvalTxHash === undefined ? {} : { approvalTxHash }) };
-      },
+      register: (params) => purchaseDomain('register', params),
+      renew: (params) => purchaseDomain('renew', params),
     },
     purchaseEligibility: createEligibilityNamespace(config, { chainId: chainId.toString(), cartAddress: requireCart }, authenticatedFetch),
     catalog: { products: api.catalog.products, variants: api.catalog.variants },
@@ -434,7 +459,7 @@ async function authorizeCartCheckout(
   return preparedPurchase;
 }
 
-async function executeCartCheckout(publicClient: PublicClient, config: RareClientConfig, chainId: number, cart: Address, lens: Address | undefined, params: CartCheckoutParams, paymentOptions?: { exactApproval?: boolean }) {
+async function executeCartCheckout(publicClient: PublicClient, config: RareClientConfig, chainId: number, cart: Address, lens: Address | undefined, params: CartCheckoutParams, paymentOptions?: { exactApproval?: boolean; beforeSubmit?: () => Promise<void>; onSubmitted?: (hash: Hash) => void }) {
   const { walletClient, account, accountAddress } = requireWallet(config);
   await assertSufficientPaymentBalance(publicClient, {
     account: accountAddress,
@@ -452,8 +477,10 @@ async function executeCartCheckout(publicClient: PublicClient, config: RareClien
     autoApprove: params.autoApprove, exactApproval: paymentOptions?.exactApproval });
   return runWithApprovalSideEffectAlert({ operation: 'cart checkout', approvals: [{ type: 'erc20', approvalTxHash: payment.approvalTxHash,
     target: params.order.paymentCurrency, spender: cart }], run: async () => {
+      await paymentOptions?.beforeSubmit?.();
       const simulation = await simulateCartCheckout(publicClient, cart, accountAddress, payment.value, params, 'Cart checkout simulation failed.');
       const txHash = await walletClient.writeContract({ ...simulation.request, account, chain: undefined });
+      paymentOptions?.onSubmitted?.(txHash);
       const receipt = await waitForSuccessfulTransactionReceipt(publicClient, { txHash, operation: 'cart checkout', marketplace: cart });
       const purchaseLogs = parseEventLogs({ abi: cartAbi, logs: receipt.logs, eventName: 'PurchaseExecuted' }).filter((log) => log.args.orderId === params.order.orderId);
       const lineLogs = parseEventLogs({ abi: cartAbi, logs: receipt.logs, eventName: 'OrderLineSettled' }).filter((log) => log.args.orderId === params.order.orderId);

@@ -70,7 +70,7 @@ type CartCheckoutRecoveryWire = Omit<CartCheckoutRecovery, 'preparedPurchase'> &
 type CartApiOperations = CartApiNamespace & {
   domainRegistration: {
     quote: (input: DomainRegistrationInput) => Promise<unknown>;
-    prepare: (input: DomainRegistrationInput, expectedPaymentAmount: string, idempotencyKey: string) => Promise<CartApiPreparedPurchase>;
+    prepare: (input: DomainRegistrationInput & { generation: string; expiry: string }, expectedPaymentAmount: string, idempotencyKey: string) => Promise<CartApiPreparedPurchase>;
   };
   wire: {
     prepare: PrepareCartRequest;

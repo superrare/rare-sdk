@@ -16,6 +16,8 @@ const seller = getAddress('0x0000000000000000000000000000000000000002');
 const { cart, subdomainRegistrar } = contractAddresses.sepolia!;
 const quote: DomainRegistrationQuote = {
   label: 'proof-of-wonder',
+  generation: '0',
+  expiry: '0',
   terms: 3,
   recipient,
   chainId: '11155111',
@@ -129,6 +131,16 @@ describe('Cart domain registration', () => {
     expect(readDomainRegistrationExpiry([{ ...log, address: seller }], quote)).toBeUndefined();
     expect(readDomainRegistrationExpiry([log], { ...quote, recipient: seller })).toBeUndefined();
     expect(readDomainRegistrationExpiry([log], { ...quote, tokenId: '42' })).toBeUndefined();
+    const renewal = { ...quote, operation: 'renew' as const, expiry: '1799999999' };
+    const [renewed] = encodeEventTopics({
+      abi: parseAbi(['event Renewed(uint256 indexed id, uint256 expiry)']), eventName: 'Renewed',
+    });
+    const renewedLog: typeof log = { ...log, topics: [renewed, log.topics[1]!] };
+    expect(readDomainRegistrationExpiry([renewedLog], renewal)).toBe(new Date(Number(expiry) * 1000).toISOString());
+    expect(readDomainRegistrationExpiry([log], renewal)).toBeUndefined();
+    expect(readDomainRegistrationExpiry([renewedLog], quote)).toBeUndefined();
+    expect(readDomainRegistrationExpiry([renewedLog], { ...renewal, expiry: expiry.toString() })).toBeUndefined();
+    expect(normalizeDomainRegistrationQuote(renewal, quote, quote)).toBeUndefined();
     expect(readDomainRegistrationExpiry([log, log], quote)).toBeUndefined();
   });
 });

@@ -143,8 +143,10 @@ export type CartListingPublishResult = {
 export type CartValidationIssue = { code: string; field: string; message: string };
 export type CartValidationResult<T> = { isValid: true; value: T } | { isValid: false; issues: CartValidationIssue[] };
 
-export type DomainRegistrationInput = { label: string; terms: number; recipient: Address };
+export type DomainRegistrationInput = { operation?: 'register' | 'renew'; label: string; terms: number; recipient: Address };
 export type DomainRegistrationQuote = DomainRegistrationInput & {
+  generation: string;
+  expiry: string;
   chainId: string;
   cartAddress: Address;
   registry: Address;
@@ -155,6 +157,8 @@ export type DomainRegistrationQuote = DomainRegistrationInput & {
 };
 export type DomainRegistrationParams = {
   quote: DomainRegistrationQuote;
+  /** Called when the Cart transaction has been submitted, before confirmation. */
+  onSubmitted?: (hash: Hash) => void;
   /** A UUID v4. Keep the same key when retrying the same registration. */
   idempotencyKey: string;
   autoApprove?: boolean;
@@ -172,6 +176,7 @@ export type DomainRegistrationResult = DomainRegistrationInput & {
 export type CartNamespace = {
   domains: {
     quote: (input: DomainRegistrationInput) => Promise<DomainRegistrationQuote>;
+    renew: (params: DomainRegistrationParams) => Promise<DomainRegistrationResult>;
     register: (params: DomainRegistrationParams) => Promise<DomainRegistrationResult>;
   };
   purchaseEligibility: PurchaseEligibilityNamespace;

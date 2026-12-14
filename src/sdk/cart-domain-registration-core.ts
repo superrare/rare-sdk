@@ -14,11 +14,14 @@ const addressSchema = z.custom<Address>((value) => typeof value === 'string' && 
 const positiveUint256Schema = z.string()
   .refine((value) => /^[1-9][0-9]{0,77}$/.test(value) && BigInt(value) <= maxUint256);
 const registrationInputSchema = z.object({
+  operation: z.enum(['register', 'renew']).optional(),
   label: labelSchema,
   terms: z.number().int().min(1).max(3),
   recipient: addressSchema,
 });
 const registrationQuoteSchema = registrationInputSchema.extend({
+  generation: z.union([z.literal('0'), positiveUint256Schema]),
+  expiry: z.union([z.literal('0'), positiveUint256Schema]),
   chainId: positiveUint256Schema,
   cartAddress: addressSchema,
   registry: addressSchema,
@@ -26,7 +29,11 @@ const registrationQuoteSchema = registrationInputSchema.extend({
   paymentCurrency: addressSchema,
   paymentAmount: positiveUint256Schema,
 });
-const registryAbi = parseAbi([
+export const registryAbi = parseAbi([
+  'function generation(uint256) view returns (uint256)',
+  'function expiresAt(uint256) view returns (uint256)',
+  'function renewableOwner(uint256) view returns (address)',
+  'event Renewed(uint256 indexed id, uint256 expiry)',
   'event Registered(uint256 indexed id, address indexed holder, uint256 expiry)',
 ]);
 
@@ -56,6 +63,7 @@ export function normalizeDomainRegistrationQuote(
     return undefined;
   }
   if (expectedInput !== undefined && (
+    (quote.operation ?? 'register') !== (expectedInput.operation ?? 'register') ||
     quote.label !== expectedInput.label || quote.terms !== expectedInput.terms ||
     !isAddressEqual(quote.recipient, expectedInput.recipient)
   )) return undefined;
@@ -103,17 +111,19 @@ export function validatePreparedDomainRegistration(
 
 export function readDomainRegistrationExpiry(
   logs: TransactionReceipt['logs'],
-  quote: Pick<DomainRegistrationQuote, 'registry' | 'tokenId' | 'recipient'>,
+  quote: Pick<DomainRegistrationQuote, 'registry' | 'tokenId' | 'recipient' | 'operation' | 'expiry'>,
 ): string | undefined {
-  const [registration, ...duplicates] = parseEventLogs({
+  const events = parseEventLogs({
     abi: registryAbi,
-    eventName: 'Registered',
     logs: logs.filter((log) => isAddressEqual(log.address, quote.registry)),
   });
-  if (!registration || duplicates.length !== 0 || registration.args.id.toString() !== quote.tokenId ||
-    !isAddressEqual(registration.args.holder, quote.recipient) || registration.args.expiry === 0n) {
+  const [event] = events;
+  if (events.length !== 1 || !event || event.args.id.toString() !== quote.tokenId) return undefined;
+  if (quote.operation === 'renew') {
+    if (event.eventName !== 'Renewed' || event.args.expiry <= BigInt(quote.expiry)) return undefined;
+  } else if (event.eventName !== 'Registered' || !isAddressEqual(event.args.holder, quote.recipient) || event.args.expiry === 0n) {
     return undefined;
   }
-  const expiry = new Date(Number(registration.args.expiry) * 1000);
+  const expiry = new Date(Number(event.args.expiry) * 1000);
   return Number.isFinite(expiry.getTime()) ? expiry.toISOString() : undefined;
 }
