@@ -84,6 +84,44 @@ describe('durable Cart publication over HTTP', () => {
     expect(prompts).toHaveBeenCalledTimes(2);
   });
 
+  it('publishes a mint and a print in one signed request and replays it after reload', async () => {
+    const walletClient = createWalletClient({ chain: sepolia, account: seller, transport: http('http://localhost') });
+    const prompts = vi.spyOn(walletClient, 'signTypedData');
+    const requests: unknown[] = [];
+    const client = createRareClient({
+      publicClient: createPublicClient({ chain: sepolia, transport: http('http://localhost') }),
+      walletClient,
+      transport: async (path, init) => {
+        expect(path).toBe('/v1/cart/listing-roots');
+        const body = JSON.parse(await new Response(init?.body).text());
+        requests.push(body);
+        return Response.json({ data: { ...body.artifact, listingCount: body.artifact.entries.length } });
+      },
+    });
+    const id = '00000000-0000-4000-8000-000000000001';
+    const print: PrintListingPreparation = {
+      id, user_id: '1', chain_id: String(sepolia.id), cart_address: cart,
+      listing_digest: hashCartListing(listing, sepolia.id, cart),
+      option_id: id, fulfillment_kind: 'PRODIGI_PRINT', listing_id: null, created_at: '',
+      snapshot: { dropId: id, configured: { listing: preparation.artifact.entries[0]!.listing }, intent: { deadline: '2000000000' } },
+    };
+    const mint: CartListing = { ...listing, listingSalt: `0x${'33'.repeat(32)}`, sku: `0x${'44'.repeat(32)}`,
+      fulfillmentKind: 5, tokenContract: seller.address, tokenId: 42n };
+    const nft: CartListingPreparation = {
+      ...preparation, intent: { ...preparation.intent, listings: [{ sku: mint.sku, fulfillmentKind: 5,
+        settlementCurrency: zeroAddress, unitPrice: 101n, quantity: 2n, maxQuantityPerCheckout: 1n }] },
+      artifact: buildCartListingRootArtifact({ listings: [mint], chainId: sepolia.id, cart, nonce: 7n, deadline: 2000000000n }),
+    };
+    const { signedArtifact } = await client.cart.listing.publish({ bundle: { nft, print } });
+    expect(signedArtifact.entries.map(entry => entry.listingDigest)).toEqual([hashCartListing(mint, sepolia.id, cart), print.listing_digest]);
+    expect(requests).toEqual([expect.objectContaining({ preparationIds: [id],
+      bundleWith: expect.objectContaining({ listingSalt: mint.listingSalt, sku: mint.sku, displayUnitPrice: '101', maxQuantityPerCheckout: '1' }) })]);
+    await client.cart.listing.publish({ bundle: { nft: { ...nft, artifact: signedArtifact }, print }, signedArtifact });
+    expect(requests).toEqual([requests[0], requests[0]]);
+    await expect(client.cart.listing.publish({ bundle: { nft: preparation, print } })).rejects.toThrow('one NFT');
+    expect(prompts).toHaveBeenCalledTimes(1);
+  });
+
   it('awaits durable signing, aborts on persistence failure, and resumes the exact authorization without signing', async () => {
     const publications: unknown[] = [];
     const saved: (CartListingRootArtifact & { signature: Hex })[] = [];
