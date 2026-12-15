@@ -185,7 +185,7 @@ quote to `rare.cart.domains.renew` with a fresh idempotency key. Both methods
 accept `onSubmitted(hash)` to persist the Cart transaction before confirmation.
 Request a fresh quote if the lease generation or expiry changes.
 
-Check out with an authenticated Rare API session and a funded wallet. Keep the
+Domain checkout requires a funded wallet. No Rare API login is required. Keep the
 same idempotency key when retrying the same registration. The token ID stays a
 decimal string.
 

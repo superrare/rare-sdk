@@ -432,7 +432,7 @@ export function createCartApiNamespace(
       ),
       prepare: async (input, expectedPaymentAmount, idempotencyKey) => normalizePreparedPurchase(
         await getWrappedData<CartApiPreparedPurchaseWire>(
-          protectedClient.POST('/v1/cart/domains/registration/prepare', {
+          client.POST('/v1/cart/domains/registration/prepare', {
             params: { query: { chainId } },
             headers: { 'idempotency-key': idempotencyKey },
             body: { ...input, expectedPaymentAmount },
