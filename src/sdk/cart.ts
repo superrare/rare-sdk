@@ -232,7 +232,7 @@ export function createCartNamespace(
       requiredAmount: BigInt(quote.paymentAmount),
     });
     const { label, terms, recipient, tokenId, registry } = quote;
-    const prepared = await api.domainRegistration.prepare({ label, terms, recipient, operation, generation: quote.generation, expiry: quote.expiry }, quote.paymentAmount, idempotencyKey);
+    const prepared = await api.domainRegistration.prepare({ payer: accountAddress, label, terms, recipient, operation, generation: quote.generation, expiry: quote.expiry }, quote.paymentAmount, idempotencyKey);
     const validation = validatePreparedDomainRegistration(prepared, quote, BigInt(Math.floor(Date.now() / 1000)));
     if (!validation.valid) throw new CartPreparationError('quote_changed', validation.message);
     const { txHash, receipt, orderId, approvalTxHash } = await executeCartCheckout(
