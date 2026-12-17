@@ -164,6 +164,9 @@ export type DomainRegistrationParams = {
   autoApprove?: boolean;
 };
 export type DomainRegistrationResult = DomainRegistrationInput & {
+  requestedOperation: 'register' | 'renew';
+  /** Actual settlement. An overlapping registration for the same holder can extend the lease. */
+  operation: 'register' | 'renew';
   txHash: Hash;
   receipt: TransactionReceipt;
   approvalTxHash?: Hash;

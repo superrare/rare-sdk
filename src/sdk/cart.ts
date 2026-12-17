@@ -21,7 +21,7 @@ import { createEligibilityNamespace } from './eligibility.js';
 import {
   normalizeDomainRegistrationInput,
   normalizeDomainRegistrationQuote,
-  readDomainRegistrationExpiry,
+  readDomainSettlement,
   registryAbi,
   validatePreparedDomainRegistration,
 } from './cart-domain-registration-core.js';
@@ -258,14 +258,14 @@ export function createCartNamespace(
         },
       },
     );
-    const expiresAt = readDomainRegistrationExpiry(receipt.logs, quote);
-    if (expiresAt === undefined) {
+    const settlement = readDomainSettlement(receipt.logs, quote, orderId);
+    if (settlement === undefined) {
       throw new CartVerificationError(
         'The registration transaction receipt did not contain the expected domain and recipient.',
         { txHash, orderId, cart: scope.cartAddress },
       );
     }
-    return { operation, txHash, receipt, orderId, tokenId, registry, label, terms, recipient, expiresAt,
+    return { requestedOperation: operation, ...settlement, txHash, receipt, orderId, tokenId, registry, label, terms, recipient,
       ...(approvalTxHash === undefined ? {} : { approvalTxHash }) };
   }
 

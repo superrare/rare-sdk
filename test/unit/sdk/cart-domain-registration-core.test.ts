@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, type Hex, type TransactionReceipt } from 'viem';
+import { cartAbi } from '../../../src/contracts/abis/cart.js';
 import { contractAddresses, resolveCurrency } from '../../../src/contracts/addresses.js';
 import { buildCartOrder, hashCartListing } from '../../../src/sdk/cart-core.js';
 import {
   normalizeDomainRegistrationInput,
   normalizeDomainRegistrationQuote,
-  readDomainRegistrationExpiry,
+  readDomainSettlement,
   validatePreparedDomainRegistration,
 } from '../../../src/sdk/cart-domain-registration-core.js';
 import type { CartApiPreparedPurchase } from '../../../src/sdk/types/cart-api.js';
@@ -127,20 +128,39 @@ describe('Cart domain registration', () => {
       logIndex: 2,
       removed: false,
     };
-    expect(readDomainRegistrationExpiry([log], quote)).toBe(new Date(Number(expiry) * 1000).toISOString());
-    expect(readDomainRegistrationExpiry([{ ...log, address: seller }], quote)).toBeUndefined();
-    expect(readDomainRegistrationExpiry([log], { ...quote, recipient: seller })).toBeUndefined();
-    expect(readDomainRegistrationExpiry([log], { ...quote, tokenId: '42' })).toBeUndefined();
+    const orderId = bytes32('f');
+    const expiresAt = new Date(Number(expiry) * 1000).toISOString();
+    expect(readDomainSettlement([log], quote, orderId)).toEqual({ operation: 'register', expiresAt });
+    expect(readDomainSettlement([{ ...log, address: seller }], quote, orderId)).toBeUndefined();
+    expect(readDomainSettlement([log], { ...quote, recipient: seller }, orderId)).toBeUndefined();
+    expect(readDomainSettlement([log], { ...quote, tokenId: '42' }, orderId)).toBeUndefined();
     const renewal = { ...quote, operation: 'renew' as const, expiry: '1799999999' };
     const [renewed] = encodeEventTopics({
       abi: parseAbi(['event Renewed(uint256 indexed id, uint256 expiry)']), eventName: 'Renewed',
     });
     const renewedLog: typeof log = { ...log, topics: [renewed, log.topics[1]!] };
-    expect(readDomainRegistrationExpiry([renewedLog], renewal)).toBe(new Date(Number(expiry) * 1000).toISOString());
-    expect(readDomainRegistrationExpiry([log], renewal)).toBeUndefined();
-    expect(readDomainRegistrationExpiry([renewedLog], quote)).toBeUndefined();
-    expect(readDomainRegistrationExpiry([renewedLog], { ...renewal, expiry: expiry.toString() })).toBeUndefined();
+    const [actionSignature, ...actionTopics] = encodeEventTopics({
+      abi: cartAbi, eventName: 'FulfillmentActionExecuted', args: { orderId, lineIndex: 0n, actionIndex: 0n },
+    });
+    const action: typeof log = {
+      ...log, address: quote.cartAddress,
+      topics: [actionSignature, ...actionTopics.filter((topic) => typeof topic === 'string')],
+      data: encodeAbiParameters(
+        [{ type: 'uint8' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }],
+        [cartFulfillmentKinds.erc1155MintTo, quote.registry, recipient, BigInt(quote.terms), BigInt(quote.tokenId), 0n],
+      ),
+    };
+    const logs = [renewedLog, action];
+    for (const input of [renewal, quote]) {
+      expect(readDomainSettlement(logs, input, orderId)).toEqual({ operation: 'renew', expiresAt });
+      expect(readDomainSettlement([renewedLog], input, orderId)).toBeUndefined();
+      expect(readDomainSettlement(logs, input, bytes32('1'))).toBeUndefined();
+      expect(readDomainSettlement(logs, { ...input, recipient: seller }, orderId)).toBeUndefined();
+      expect(readDomainSettlement(logs, { ...input, terms: 2 }, orderId)).toBeUndefined();
+      expect(readDomainSettlement(logs, { ...input, expiry: expiry.toString() }, orderId)).toBeUndefined();
+    }
+    expect(readDomainSettlement([log], renewal, orderId)).toBeUndefined();
     expect(normalizeDomainRegistrationQuote(renewal, quote, quote)).toBeUndefined();
-    expect(readDomainRegistrationExpiry([log, log], quote)).toBeUndefined();
+    expect(readDomainSettlement([log, log], quote, orderId)).toBeUndefined();
   });
 });

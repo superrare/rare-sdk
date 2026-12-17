@@ -184,6 +184,9 @@ with the current holder as recipient. Review the new Rare API price and pass tha
 quote to `rare.cart.domains.renew` with a fresh idempotency key. Both methods
 accept `onSubmitted(hash)` to persist the Cart transaction before confirmation.
 Request a fresh quote if the lease generation or expiry changes.
+The result includes `requestedOperation` and the verified `operation`. If two
+registrations for the same recipient overlap, the second can settle as
+`renew`. The extra term was paid for and `expiresAt` reflects the new expiry.
 
 Domain checkout requires a funded wallet. No Rare API login is required. Keep the
 same idempotency key when retrying the same registration. The token ID stays a

@@ -1,4 +1,5 @@
 import { getAddress, isAddress, isAddressEqual, maxUint256, parseAbi, parseEventLogs, zeroAddress, type Address, type TransactionReceipt } from 'viem';
+import { cartAbi } from '../contracts/abis/cart.js';
 import { z } from 'zod';
 import { hashCartFulfillmentActions, hashCartListing, hashCartOrderLines, hashCartPayoutRoute } from './cart-core.js';
 import type { CartApiPreparedPurchase } from './types/cart-api.js';
@@ -109,21 +110,34 @@ export function validatePreparedDomainRegistration(
   return { valid: true };
 }
 
-export function readDomainRegistrationExpiry(
+export function readDomainSettlement(
   logs: TransactionReceipt['logs'],
-  quote: Pick<DomainRegistrationQuote, 'registry' | 'tokenId' | 'recipient' | 'operation' | 'expiry'>,
-): string | undefined {
+  quote: DomainRegistrationQuote,
+  orderId: string,
+): { operation: 'register' | 'renew'; expiresAt: string } | undefined {
   const events = parseEventLogs({
     abi: registryAbi,
     logs: logs.filter((log) => isAddressEqual(log.address, quote.registry)),
   });
   const [event] = events;
   if (events.length !== 1 || !event || event.args.id.toString() !== quote.tokenId) return undefined;
-  if (quote.operation === 'renew') {
-    if (event.eventName !== 'Renewed' || event.args.expiry <= BigInt(quote.expiry)) return undefined;
-  } else if (event.eventName !== 'Registered' || !isAddressEqual(event.args.holder, quote.recipient) || event.args.expiry === 0n) {
+  if (event.eventName === 'Renewed') {
+    if (event.args.expiry <= BigInt(quote.expiry)) return undefined;
+    // Renewed omits the holder. Bind the extension to this Cart order even
+    // when an overlapping purchase registered the name after our last read.
+    const actions = parseEventLogs({
+      abi: cartAbi,
+      eventName: 'FulfillmentActionExecuted',
+      logs: logs.filter((log) => isAddressEqual(log.address, quote.cartAddress)),
+    }).filter((log) => log.args.orderId === orderId);
+    const action = actions[0]?.args;
+    if (actions.length !== 1 || !action || action.fulfillmentKind !== cartFulfillmentKinds.erc1155MintTo ||
+        !isAddressEqual(action.target, quote.registry) || !isAddressEqual(action.recipient, quote.recipient) ||
+        action.tokenId !== event.args.id || action.quantity !== BigInt(quote.terms)) return undefined;
+  } else if (quote.operation === 'renew' || !isAddressEqual(event.args.holder, quote.recipient) || event.args.expiry === 0n) {
     return undefined;
   }
   const expiry = new Date(Number(event.args.expiry) * 1000);
-  return Number.isFinite(expiry.getTime()) ? expiry.toISOString() : undefined;
+  if (!Number.isFinite(expiry.getTime())) return undefined;
+  return { operation: event.eventName === 'Renewed' ? 'renew' : 'register', expiresAt: expiry.toISOString() };
 }
