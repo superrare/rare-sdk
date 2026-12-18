@@ -159,6 +159,39 @@ and signs the route, execution never requotes or substitutes it.
 Methods return structured results and reject on RPC, API, wallet, or validation
 failure.
 
+For Sepolia domain registration, quote the label and term count for the wallet
+that will receive the NFT. Review the USDC amount before registering. One
+registration mints one NFT for the selected term count.
+
+```ts
+const quote = await rare.cart.domains.quote({
+  label: 'my-gallery',
+  terms: 3,
+  recipient,
+})
+
+// Review quote.paymentAmount, expressed in raw USDC units.
+const registration = await rare.cart.domains.register({
+  quote,
+  idempotencyKey: crypto.randomUUID(),
+  autoApprove: true, // Approve up to the quoted amount if allowance is insufficient.
+})
+console.log(registration.tokenId, registration.expiresAt)
+```
+
+For renewals, call `rare.cart.domains.quote({ label, terms, recipient, operation: 'renew' })`
+with the current holder as recipient. Review the new Rare API price and pass that
+quote to `rare.cart.domains.renew` with a fresh idempotency key. Both methods
+accept `onSubmitted(hash)` to persist the Cart transaction before confirmation.
+Request a fresh quote if the lease generation or expiry changes.
+The result includes `requestedOperation` and the verified `operation`. If two
+registrations for the same recipient overlap, the second can settle as
+`renew`. The extra term was paid for and `expiresAt` reflects the new expiry.
+
+Domain checkout requires a funded wallet. No Rare API login is required. Keep the
+same idempotency key when retrying the same registration. The token ID stays a
+decimal string.
+
 Sellers can later remove the collection-wide authorization with
 `rare.cart.approval.revoke(collectionAddress)`.
 

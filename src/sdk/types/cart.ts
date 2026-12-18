@@ -1,3 +1,4 @@
+import type { DomainRegistrationInput, DomainRegistrationQuote } from '../cart-domain-registration-core.js';
 import type { PrintListingPreparation, PrintRecoveryStore } from './prints.js';
 import type { CartOrdersNamespace } from './orders.js';
 import type { Account, Address, Hash, Hex, TransactionReceipt } from 'viem';
@@ -143,7 +144,37 @@ export type CartListingPublishResult = {
 export type CartValidationIssue = { code: string; field: string; message: string };
 export type CartValidationResult<T> = { isValid: true; value: T } | { isValid: false; issues: CartValidationIssue[] };
 
+export type { DomainRegistrationInput, DomainRegistrationQuote };
+export type DomainRegistrationParams = {
+  quote: DomainRegistrationQuote;
+  /** Called when the Cart transaction has been submitted, before confirmation. */
+  onSubmitted?: (hash: Hash) => void;
+  /** A UUID v4. Keep the same key when retrying the same registration. */
+  idempotencyKey: string;
+  autoApprove?: boolean;
+};
+export type DomainRegistrationResult = DomainRegistrationInput & {
+  requestedOperation: 'register' | 'renew';
+  /** Actual settlement. An overlapping registration for the same holder can extend the lease. */
+  operation: 'register' | 'renew';
+  /** Original submission, retained for compatibility. */
+  txHash: Hash;
+  submittedTxHash: Hash;
+  confirmedTxHash: Hash;
+  receipt: TransactionReceipt;
+  approvalTxHash?: Hash;
+  orderId: Hex;
+  registry: Address;
+  tokenId: string;
+  expiresAt: string;
+};
+
 export type CartNamespace = {
+  domains: {
+    quote: (input: DomainRegistrationInput) => Promise<DomainRegistrationQuote>;
+    renew: (params: DomainRegistrationParams) => Promise<DomainRegistrationResult>;
+    register: (params: DomainRegistrationParams) => Promise<DomainRegistrationResult>;
+  };
   purchaseEligibility: PurchaseEligibilityNamespace;
   orders: CartOrdersNamespace;
   catalog: {

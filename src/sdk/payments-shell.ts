@@ -281,6 +281,7 @@ export async function preparePaymentAmountForSpender(opts: {
   currency: Address;
   requiredAmount: bigint;
   autoApprove?: boolean;
+  exactApproval?: boolean;
 }): Promise<{
   value: bigint;
   requiredAmount: bigint;
@@ -328,11 +329,11 @@ export async function preparePaymentAmountForSpender(opts: {
     address: currency,
     abi: erc20Abi,
     functionName: 'approve',
-    args: [spenderAddress, maxUint256],
+    args: [spenderAddress, opts.exactApproval === true ? requiredAmount : maxUint256],
     account,
     chain: undefined,
   });
-  await confirmErc20Approval(publicClient, {
+  const confirmedApproval = await confirmErc20Approval(publicClient, {
     approvalTxHash,
     currency,
     accountAddress,
@@ -343,7 +344,7 @@ export async function preparePaymentAmountForSpender(opts: {
   return {
     value: 0n,
     requiredAmount,
-    approvalTxHash,
+    approvalTxHash: confirmedApproval,
   };
 }
 
@@ -406,13 +407,14 @@ async function confirmErc20Approval(
     spenderAddress: Address;
     requiredAmount: bigint;
   },
-): Promise<void> {
+): Promise<Hash> {
   const receipt = await publicClient.waitForTransactionReceipt({ hash: params.approvalTxHash });
   if (receipt.status !== 'success') {
     throw new Error(`ERC20 approval transaction ${params.approvalTxHash} did not succeed.`);
   }
 
   await waitForErc20Allowance(publicClient, params);
+  return receipt.transactionHash;
 }
 
 async function waitForErc20Allowance(
