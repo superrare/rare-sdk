@@ -1,3 +1,4 @@
+import type { DomainRegistrationInput, DomainRegistrationQuote } from '../cart-domain-registration-core.js';
 import type { PrintListingPreparation, PrintRecoveryStore } from './prints.js';
 import type { CartOrdersNamespace } from './orders.js';
 import type { Account, Address, Hash, Hex, TransactionReceipt } from 'viem';
@@ -143,18 +144,7 @@ export type CartListingPublishResult = {
 export type CartValidationIssue = { code: string; field: string; message: string };
 export type CartValidationResult<T> = { isValid: true; value: T } | { isValid: false; issues: CartValidationIssue[] };
 
-export type DomainRegistrationInput = { operation?: 'register' | 'renew'; label: string; terms: number; recipient: Address };
-export type DomainRegistrationQuote = DomainRegistrationInput & {
-  generation: string;
-  expiry: string;
-  chainId: string;
-  cartAddress: Address;
-  registry: Address;
-  tokenId: string;
-  paymentCurrency: Address;
-  /** Raw USDC units as a decimal string. */
-  paymentAmount: string;
-};
+export type { DomainRegistrationInput, DomainRegistrationQuote };
 export type DomainRegistrationParams = {
   quote: DomainRegistrationQuote;
   /** Called when the Cart transaction has been submitted, before confirmation. */
@@ -167,7 +157,10 @@ export type DomainRegistrationResult = DomainRegistrationInput & {
   requestedOperation: 'register' | 'renew';
   /** Actual settlement. An overlapping registration for the same holder can extend the lease. */
   operation: 'register' | 'renew';
+  /** Original submission, retained for compatibility. */
   txHash: Hash;
+  submittedTxHash: Hash;
+  confirmedTxHash: Hash;
   receipt: TransactionReceipt;
   approvalTxHash?: Hash;
   orderId: Hex;

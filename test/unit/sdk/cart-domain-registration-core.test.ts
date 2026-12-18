@@ -4,6 +4,7 @@ import { cartAbi } from '../../../src/contracts/abis/cart.js';
 import { contractAddresses, resolveCurrency } from '../../../src/contracts/addresses.js';
 import { buildCartOrder, hashCartListing } from '../../../src/sdk/cart-core.js';
 import {
+  domainPreparationSchema,
   normalizeDomainRegistrationInput,
   normalizeDomainRegistrationQuote,
   readDomainSettlement,
@@ -74,6 +75,16 @@ const purchase: CartApiPreparedPurchase = {
 };
 
 describe('Cart domain registration', () => {
+  it('validates the complete wire shape before BigInt conversion', () => {
+    const wire = (value: unknown): unknown =>
+      JSON.parse(JSON.stringify(value, (_, field) => typeof field === 'bigint' ? String(field) : field));
+    expect(domainPreparationSchema.parse(wire(purchase))).toEqual(wire(purchase));
+    expect(domainPreparationSchema.safeParse(wire({ ...purchase, executePurchase: null })).success).toBe(false);
+    const order = { ...purchase.executePurchase.order, paymentAmount: '1.5' };
+    const malformed = wire({ ...purchase, executePurchase: { ...purchase.executePurchase, order } });
+    expect(domainPreparationSchema.safeParse(malformed).success).toBe(false);
+  });
+
   it('normalizes a label and requires one to three terms and a recipient', () => {
     expect(normalizeDomainRegistrationInput({ label: ' Proof-Of-Wonder ', terms: 3, recipient })).toEqual({
       label: 'proof-of-wonder', terms: 3, recipient,

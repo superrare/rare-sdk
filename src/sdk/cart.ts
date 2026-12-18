@@ -262,10 +262,10 @@ export function createCartNamespace(
     if (settlement === undefined) {
       throw new CartVerificationError(
         'The registration transaction receipt did not contain the expected domain and recipient.',
-        { txHash, orderId, cart: scope.cartAddress },
+        { txHash: receipt.transactionHash, orderId, cart: scope.cartAddress },
       );
     }
-    return { requestedOperation: operation, ...settlement, txHash, receipt, orderId, tokenId, registry, label, terms, recipient,
+    return { requestedOperation: operation, ...settlement, txHash, submittedTxHash: txHash, confirmedTxHash: receipt.transactionHash, receipt, orderId, tokenId, registry, label, terms, recipient,
       ...(approvalTxHash === undefined ? {} : { approvalTxHash }) };
   }
 
@@ -489,7 +489,7 @@ async function executeCartCheckout(publicClient: PublicClient, config: RareClien
       const expectedActionEvents = params.actions.reduce((count, action) =>
         count + (params.lines[Number(action.lineIndex)]?.fulfillmentKind === 4 ? Number(action.quantity) : 1), 0);
       if (purchaseLogs.length !== 1 || lineLogs.length !== params.lines.length || actionLogs.length !== expectedActionEvents || !executed) {
-        throw new CartVerificationError('Cart checkout receipt or post-write state did not match the signed Purchase Order.', { txHash, orderId: params.order.orderId, cart });
+        throw new CartVerificationError('Cart checkout receipt or post-write state did not match the signed Purchase Order.', { txHash: receipt.transactionHash, orderId: params.order.orderId, cart });
       }
       const settledLines = validateCartSettledOrderLines(params.lines, lineLogs.map((log) => ({
         lineIndex: log.args.lineIndex,
@@ -503,12 +503,12 @@ async function executeCartCheckout(publicClient: PublicClient, config: RareClien
       })));
       if (!settledLines.isValid) {
         throw new CartVerificationError('OrderLineSettled values did not match the signed Purchase Order.', {
-          txHash, orderId: params.order.orderId, cart,
+          txHash: receipt.transactionHash, orderId: params.order.orderId, cart,
         });
       }
       const purchase = purchaseLogs[0]!;
       if (!isAddressEqual(purchase.args.payer, accountAddress) || !isAddressEqual(purchase.args.paymentCurrency, params.order.paymentCurrency) || purchase.args.paymentAmount !== params.order.paymentAmount) {
-        throw new CartVerificationError('PurchaseExecuted values did not match the checkout plan.', { txHash, orderId: params.order.orderId, cart });
+        throw new CartVerificationError('PurchaseExecuted values did not match the checkout plan.', { txHash: receipt.transactionHash, orderId: params.order.orderId, cart });
       }
       return { txHash, receipt, ...(payment.approvalTxHash === undefined ? {} : { approvalTxHash: payment.approvalTxHash }),
         orderId: params.order.orderId, payer: accountAddress,

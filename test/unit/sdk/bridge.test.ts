@@ -79,8 +79,8 @@ describe('bridge SDK namespace', () => {
         }
         throw new Error(`unexpected read: ${String(params.functionName)}`);
       },
-      async waitForTransactionReceipt() {
-        return receipt;
+      async waitForTransactionReceipt({ hash }) {
+        return { ...receipt, transactionHash: hash };
       },
     });
     const walletClient = makeWalletClient({ writeContract });
@@ -133,8 +133,8 @@ describe('bridge SDK namespace', () => {
       async estimateGas(): Promise<never> {
         throw estimateFailure;
       },
-      async waitForTransactionReceipt() {
-        return receipt;
+      async waitForTransactionReceipt({ hash }) {
+        return { ...receipt, transactionHash: hash };
       },
     });
     const walletClient = makeWalletClient({ writeContract });

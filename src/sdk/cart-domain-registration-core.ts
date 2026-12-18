@@ -1,9 +1,9 @@
-import { getAddress, isAddress, isAddressEqual, maxUint256, parseAbi, parseEventLogs, zeroAddress, type Address, type TransactionReceipt } from 'viem';
+import { getAddress, isAddress, isAddressEqual, isHash, isHex, type Hex, maxUint256, parseAbi, parseEventLogs, zeroAddress, type Address, type TransactionReceipt } from 'viem';
 import { cartAbi } from '../contracts/abis/cart.js';
 import { z } from 'zod';
 import { hashCartFulfillmentActions, hashCartListing, hashCartOrderLines, hashCartPayoutRoute } from './cart-core.js';
 import type { CartApiPreparedPurchase } from './types/cart-api.js';
-import { cartFulfillmentKinds, type DomainRegistrationInput, type DomainRegistrationQuote } from './types/cart.js';
+import { cartFulfillmentKinds } from './types/cart.js';
 
 const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789-';
 const labelSchema = z.string().trim().toLowerCase()
@@ -30,6 +30,39 @@ const registrationQuoteSchema = registrationInputSchema.extend({
   paymentCurrency: addressSchema,
   paymentAmount: positiveUint256Schema,
 });
+export type DomainRegistrationInput = z.infer<typeof registrationInputSchema>;
+export type DomainRegistrationQuote = z.infer<typeof registrationQuoteSchema>;
+
+const uint = z.union([z.literal('0'), positiveUint256Schema]);
+const bytes = z.custom<Hex>((value) => isHex(value) && value.length % 2 === 0);
+const digest = z.custom<Hex>((value) => typeof value === 'string' && isHash(value));
+const address = z.custom<Address>((value) => typeof value === 'string' && isAddress(value));
+const lineFields = {
+  sku: digest, fulfillmentKind: z.literal(cartFulfillmentKinds.erc1155MintTo),
+  settlementCurrency: address, paymentRecipient: address,
+};
+export const domainPreparationSchema = z.object({
+  schemaVersion: z.literal(1), chainId: positiveUint256Schema, cartAddress: address, preparedAt: z.string(),
+  executePurchase: z.object({
+    order: z.object({
+      orderId: digest, paymentCurrency: address, deadline: uint, paymentAmount: uint,
+      spreadRecipient: address, orderLinesHash: digest, payoutRouteHash: digest, fulfillmentActionsHash: digest,
+    }),
+    lines: z.array(z.object({ ...lineFields, listingDigest: digest, quantity: uint, amount: uint })).length(1),
+    listings: z.array(z.object({
+      ...lineFields, listingSalt: digest, seller: address, tokenContract: address, tokenId: uint,
+      minimumUnitPrice: uint, availableQuantity: uint, splits: z.array(z.never()).length(0),
+    })).length(1),
+    authorization: z.object({
+      listingRoots: z.array(z.object({ listingsRoot: digest, nonce: uint, deadline: uint })),
+      listingRootSignatures: z.array(bytes), listingRootIndexes: z.array(uint), listingProofs: z.array(z.array(digest)),
+    }),
+    route: z.object({ commands: bytes, inputs: z.array(bytes), routerValue: uint }),
+    actions: z.array(z.object({ lineIndex: uint, quantity: uint, recipient: address })).length(1),
+    platformSignature: bytes,
+  }),
+});
+
 export const registryAbi = parseAbi([
   'function generation(uint256) view returns (uint256)',
   'function expiresAt(uint256) view returns (uint256)',

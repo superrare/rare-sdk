@@ -290,7 +290,7 @@ describe('payment approval planning', () => {
       expect(payment).toMatchObject({
         value: 0n,
         requiredAmount: 5n,
-        approvalTxHash,
+        approvalTxHash: mockTransactionReceipt().transactionHash,
       });
     } finally {
       vi.useRealTimers();

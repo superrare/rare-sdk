@@ -1,3 +1,4 @@
+import { domainPreparationSchema } from './cart-domain-registration-core.js';
 import { cartAccountListingRootsSchema } from './cart-account-listing-roots-core.js';
 import { validateCartCheckoutRule, validateCartListingBundle } from './cart-listing-bundle-core.js';
 import { runPrintWrite } from './print-write-shell.js';
@@ -431,14 +432,14 @@ export function createCartApiNamespace(
         'Rare API did not return a domain registration quote.',
       ),
       prepare: async (input, expectedPaymentAmount, idempotencyKey) => normalizePreparedPurchase(
-        await getWrappedData<CartApiPreparedPurchaseWire>(
+        domainPreparationSchema.parse(await getWrappedData<unknown>(
           client.POST('/v1/cart/domains/registration/prepare', {
             params: { query: { chainId } },
             headers: { 'idempotency-key': idempotencyKey },
             body: { ...input, expectedPaymentAmount },
           }),
           'Rare API did not return a signed domain registration.',
-        ),
+        )),
       ),
     },
     wire: {
