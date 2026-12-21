@@ -855,6 +855,14 @@ export interface paths {
                                 };
                                 name: string;
                                 description: string;
+                                /** @description All listed standalone print options have exhausted their supply. */
+                                soldOut?: boolean;
+                                /** @description Exhausted print options, excluded from purchasable options. */
+                                soldOutOptions?: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sku: string;
+                                }[];
                                 options: {
                                     /** Format: uuid */
                                     id: string;
@@ -868,6 +876,13 @@ export interface paths {
                                     maxQuantityPerCheckout: string;
                                     /** Format: uuid */
                                     eligibilityRuleId: string | null;
+                                    eligibility?: {
+                                        /** @enum {string} */
+                                        kind: "PRIMARY_SALE" | "EVERY_SALE" | "CURRENT_HOLDER";
+                                        sourceUniversalTokenId: string;
+                                        /** @description Whether collecting the source NFT can grant a new buyer access. Omitted when unknown. Does not describe existing buyer rights. */
+                                        canUnlockByCollecting?: boolean;
+                                    };
                                 }[];
                             };
                         };
@@ -3068,6 +3083,14 @@ export interface paths {
                                 };
                                 name: string;
                                 description: string;
+                                /** @description All listed standalone print options have exhausted their supply. */
+                                soldOut?: boolean;
+                                /** @description Exhausted print options, excluded from purchasable options. */
+                                soldOutOptions?: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sku: string;
+                                }[];
                                 options: {
                                     /** Format: uuid */
                                     id: string;
@@ -3081,6 +3104,13 @@ export interface paths {
                                     maxQuantityPerCheckout: string;
                                     /** Format: uuid */
                                     eligibilityRuleId: string | null;
+                                    eligibility?: {
+                                        /** @enum {string} */
+                                        kind: "PRIMARY_SALE" | "EVERY_SALE" | "CURRENT_HOLDER";
+                                        sourceUniversalTokenId: string;
+                                        /** @description Whether collecting the source NFT can grant a new buyer access. Omitted when unknown. Does not describe existing buyer rights. */
+                                        canUnlockByCollecting?: boolean;
+                                    };
                                 }[];
                             }[];
                         };
