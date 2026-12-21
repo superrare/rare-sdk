@@ -1033,6 +1033,8 @@ The generated reference is written to `docs/reference/`.
 quotes, frozen Listing preparations, and public print reads. It uses Rare API
 directly and shares the account session configured through `createRareClient`.
 
+Public drops from `rare.prints.drops.get(id)` and `rare.prints.releases.list(...)` can include `soldOut` and `soldOutOptions`. Exhausted sizes stay out of `options`. A restricted option can include `eligibility.kind`, `eligibility.sourceUniversalTokenId` and `eligibility.canUnlockByCollecting`. An omitted flag means unknown. A buyer may already qualify even when collecting cannot unlock a new right. Use authenticated Cart listing search with `eligibility: "eligible"` for the current buyer.
+
 Print products are public reads: `await rare.prints.products.list({ signal })` and
 `await rare.prints.products.get("GLOBAL-FAP-8X12", { signal })`. The catalog has eight
 Enhanced matte art paper presets in rectangular and square sizes. `printAreas`
