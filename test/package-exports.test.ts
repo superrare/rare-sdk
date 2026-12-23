@@ -38,6 +38,8 @@ describe('package exports', () => {
     expect(typeof root.RareAuthError).toBe('function');
     expect(client.createRareClient).toBe(root.createRareClient);
     expect(typeof root.MinterApprovalRequiredError).toBe('function');
+    expect(contracts.packsAbi).toContainEqual(expect.objectContaining({ name: 'reserve', stateMutability: 'payable' }));
+    expect(contracts.repacksAbi).toContainEqual(expect.objectContaining({ name: 'buy', stateMutability: 'payable' }));
     expect(typeof contracts.getContractAddresses).toBe('function');
     expect(typeof utils.getCurvePresetDefinition).toBe('function');
     expect(typeof utils.parseCurveConfig).toBe('function');
@@ -90,7 +92,9 @@ describe('package exports', () => {
       chain: sepolia,
       transport: http(),
     });
-    expect(() => root.createRareClient({ publicClient })).not.toThrow();
+    const rare = root.createRareClient({ publicClient });
+    expect(rare.packs.createDrop).toBeTypeOf('function');
+    expect(rare.repacks.buy).toBeTypeOf('function');
   });
 
   it('exposes package.json for tooling', () => {

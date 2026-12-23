@@ -1,9 +1,20 @@
+import type { PackPlanParams, PackPlan } from '../sdk/types/packs.js';
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.js';
 import type { paths as CartPaths } from './cart-schema.js';
 import type { paths as CommercePaths } from './commerce-schema.js';
 import { RareApiError, parseApiError } from './errors.js';
 import { resolveRareApiBaseUrl } from './base-url.js';
+
+// Sepolia prototype route, pending inclusion in the published OpenAPI schema.
+type ApiPaths = paths & CommercePaths & {
+  '/v1/packs/plan': {
+    post: {
+      requestBody: { content: { 'application/json': PackPlanParams } };
+      responses: { 200: { content: { 'application/json': { data: PackPlan } } } };
+    };
+  };
+};
 
 const errorMiddleware: Middleware = {
   async onResponse({ response, request }) {
@@ -27,8 +38,8 @@ const errorMiddleware: Middleware = {
 export function createApiClient(
   baseUrl?: string,
   fetch?: typeof globalThis.fetch,
-): ReturnType<typeof createClient<paths & CommercePaths>> {
-  const client = createClient<paths & CommercePaths>({
+): ReturnType<typeof createClient<ApiPaths>> {
+  const client = createClient<ApiPaths>({
     baseUrl: resolveRareApiBaseUrl(baseUrl),
     ...(fetch === undefined ? {} : { fetch }),
   });

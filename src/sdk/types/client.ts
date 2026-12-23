@@ -1,3 +1,4 @@
+import type { PackPlanningNamespace, PacksNamespace, RepacksNamespace } from './packs.js';
 import type { RareAccountClient, RareAccountFeatures, RareAccountTransport, RareAccountSessionStore } from './account.js';
 import type { RareApi } from '../api.js';
 import type { Address, PublicClient, WalletClient } from 'viem';
@@ -147,6 +148,8 @@ export type CurrencyNamespace = {
  * Chain-bound RARE SDK surface returned by {@link createRareClient}.
  */
 export type RareChainFeatures = {
+  packs: PacksNamespace;
+  repacks: RepacksNamespace;
   /**
    * Supported RARE chain inferred from the viem public client.
    */
@@ -186,6 +189,7 @@ export type { IntegerInput };
 
 /** Public Rare API methods available without a blockchain RPC client. */
 export type RarePublicFeatures = {
+  packs: PackPlanningNamespace;
   utils: RareUtilsNamespace;
   token: Pick<TokenNamespace, 'getPrice'>;
   search: {

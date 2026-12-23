@@ -19,6 +19,20 @@ const owner = '0x2000000000000000000000000000000000000000' as const;
 const account = '0x3000000000000000000000000000000000000000' as const;
 
 describe('Rare SDK client API request shaping', () => {
+  it('verifies pack plan responses without a wallet and rejects other chains before sending writes', async () => {
+    await withRareApiFixture(async ({ baseUrl, requests }) => {
+      const { packs } = createRareClient({ apiBaseUrl: baseUrl });
+      const input = { tierCounts: [1, 1, 1, 1], floorPriceWei: '100', clearingPriceWei: '200', reserved: 100 };
+      const preview = packs.plan(input);
+      await expect(packs.planViaApi({ ...input, reserved: 101 })).rejects.toThrow(/reserved/);
+      await expect(createTestClient(baseUrl).packs.withdraw({ contract })).rejects.toThrow(/Sepolia/);
+      expect(requests).toEqual([]);
+      await expect(packs.planViaApi(input)).resolves.toEqual(preview);
+      expect(requests).toEqual([{ method: 'POST', pathname: '/v1/packs/plan', query: {}, body: input }]);
+      await expect(packs.planViaApi({ ...input, clearingPriceWei: '300' })).rejects.toThrow(/does not match/);
+    });
+  });
+
   it('shapes separate Cart Product and Variant searches', async () => {
     await withRareApiFixture(async ({ baseUrl, requests }) => {
       const rare = createTestClient(baseUrl);
@@ -316,6 +330,19 @@ async function handleRequest(
     ...(body === undefined ? {} : { body }),
   });
 
+  if (url.pathname === '/v1/packs/plan') {
+    writeJson(res, 200, { data: {
+      maxSupply: 100, sold: 100, refunded: 0, grossWei: '20000', feeWei: '1000',
+      artistWei: '2000', reserveWei: '17000', clearingPriceWei: '200',
+      tiers: [
+        { name: 'Common', editions: [80], allocated: [80], buybackWei: '120' },
+        { name: 'Uncommon', editions: [15], allocated: [15], buybackWei: '200' },
+        { name: 'Rare', editions: [4], allocated: [4], buybackWei: '600' },
+        { name: 'Super Rare', editions: [1], allocated: [1], buybackWei: '2000' },
+      ],
+    } });
+    return;
+  }
   if (url.pathname === '/v1/nfts') {
     writeJson(res, 200, page([{ universalTokenId: 'mainnet-token' }], url));
     return;

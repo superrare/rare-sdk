@@ -1,3 +1,4 @@
+import { createPacksNamespace, createRepacksNamespace } from './packs.js';
 import type { CartOrdersNamespace } from './types/orders.js';
 import { getContractAddresses, chainIds } from '../contracts/addresses.js';
 import type { Address } from 'viem';
@@ -187,6 +188,8 @@ export function createChainClient(config: RareClientConfig, orders: CartOrdersNa
     currency: createCurrencyNamespace(publicClient, chain),
     cart: { ...createCartNamespace(publicClient, runtimeConfig, chain, chainId, addresses, prints.listings.getPreparation, authenticatedFetch), orders },
     prints,
+    packs: createPacksNamespace(runtimeConfig, api.planPacks),
+    repacks: createRepacksNamespace(runtimeConfig),
     search: {
       async liquidEditions(params = {}): ReturnType<RareClient['search']['liquidEditions']> {
         assertNoClientChainOverride(params, 'rare.search.liquidEditions', chain);
