@@ -18,38 +18,25 @@ const owner = '0x2000000000000000000000000000000000000000' as const;
 const account = '0x3000000000000000000000000000000000000000' as const;
 
 describe('Rare SDK client API request shaping', () => {
-  it('verifies pack plan responses without a wallet and rejects other chains before sending writes', async () => {
-    await withRareApiFixture(async ({ baseUrl, requests }) => {
-      const { packs } = createRareClient({ apiBaseUrl: baseUrl });
-      const input = { tierCounts: [1, 1, 1, 1], floorPriceWei: '100', clearingPriceWei: '200', reserved: 100 };
-      const preview = packs.plan(input);
-      await expect(packs.planViaApi({ ...input, reserved: 101 })).rejects.toThrow(/reserved/);
-      await expect(createTestClient(baseUrl).packs.withdraw({ contract })).rejects.toThrow(/Sepolia/);
-      expect(requests).toEqual([]);
-      await expect(packs.planViaApi(input)).resolves.toEqual(preview);
-      expect(requests).toEqual([{ method: 'POST', pathname: '/v1/packs/plan', query: {}, body: input }]);
-      await expect(packs.planViaApi({ ...input, clearingPriceWei: '300' })).rejects.toThrow(/does not match/);
-    });
-  });
-
   it('verifies RARE plans and ETH checkout data against the requested deployment and payer', async () => {
     await withRareApiFixture(async ({ baseUrl, requests }) => {
-      const { packsV2 } = createRareClient({ apiBaseUrl: baseUrl });
+      const { packs } = createRareClient({ apiBaseUrl: baseUrl });
       const input = { tierCounts: [1,1,1,1], floorPriceRare: '100', reserved: 100, depositedRare: '12000' };
       const request = { payer: owner, input: 'ETH', quantity: '1', route: 0, dropId: '1', amountIn: '100000' } as const;
-      await expect(createTestClient(baseUrl).packsV2.quote({ contract, ...request })).rejects.toThrow(/Sepolia/);
-      await expect(packsV2.planViaApi({ ...input, reserved: 101 })).rejects.toThrow();
+      await expect(createTestClient(baseUrl).packs.withdraw({ contract })).rejects.toThrow(/Sepolia/);
+      await expect(createTestClient(baseUrl).packs.quote({ contract, ...request })).rejects.toThrow(/Sepolia/);
+      await expect(packs.planViaApi({ ...input, reserved: 101 })).rejects.toThrow();
       expect(requests).toEqual([]);
-      await expect(packsV2.planViaApi(input)).resolves.toEqual(packsV2.plan(input));
-      const quote = await packsV2.quote({ contract, ...request });
-      expect(packsV2.parseQuote({ contract, quote })).toEqual(quote);
+      await expect(packs.planViaApi(input)).resolves.toEqual(packs.plan(input));
+      const quote = await packs.quote({ contract, ...request });
+      expect(packs.parseQuote({ contract, quote })).toEqual(quote);
       expect(quote).toMatchObject({ expectedOut: '101', change: '1', order: { payer: owner, maxRare: '100' } });
       expect(requests).toEqual([
-        { method: 'POST', pathname: '/v1/packs/v2/plan', query: {}, body: input },
-        { method: 'POST', pathname: '/v1/packs/v2/quote', query: {}, body: request },
+        { method: 'POST', pathname: '/v1/packs/plan', query: {}, body: input },
+        { method: 'POST', pathname: '/v1/packs/quote', query: {}, body: request },
       ]);
-      await expect(packsV2.quote({ contract, ...request, payer: account })).rejects.toThrow(/differs/);
-      await expect(packsV2.quote({ contract: account, ...request })).rejects.toThrow(/contract/);
+      await expect(packs.quote({ contract, ...request, payer: account })).rejects.toThrow(/differs/);
+      await expect(packs.quote({ contract: account, ...request })).rejects.toThrow(/contract/);
     });
   });
 
@@ -350,7 +337,7 @@ async function handleRequest(
     ...(body === undefined ? {} : { body }),
   });
 
-  if (url.pathname === '/v1/packs/v2/plan') {
+  if (url.pathname === '/v1/packs/plan') {
     writeJson(res, 200, { data: {
       maxSupply: 100, sold: 100, refunded: 0, grossRare: '10000', feeRare: '500', artistRare: '1000',
       reserveRare: '8500', lockedRare: '8000', freeRare: '500', refundRare: '2000', clearingPriceRare: '100',
@@ -364,7 +351,7 @@ async function handleRequest(
     return;
   }
 
-  if (url.pathname === '/v1/packs/v2/quote') {
+  if (url.pathname === '/v1/packs/quote') {
     writeJson(res, 200, { data: {
       contract, chainId: 11155111, blockNumber: '167', unitPriceRare: '100', expectedOut: '101',
       priceImpactBps: 0, windowSeconds: 900, refundTerms: 'RARE only.', change: '1',
@@ -381,19 +368,6 @@ async function handleRequest(
     return;
   }
 
-  if (url.pathname === '/v1/packs/plan') {
-    writeJson(res, 200, { data: {
-      maxSupply: 100, sold: 100, refunded: 0, grossWei: '20000', feeWei: '1000',
-      artistWei: '2000', reserveWei: '17000', clearingPriceWei: '200',
-      tiers: [
-        { name: 'Common', editions: [80], allocated: [80], buybackWei: '120' },
-        { name: 'Uncommon', editions: [15], allocated: [15], buybackWei: '200' },
-        { name: 'Rare', editions: [4], allocated: [4], buybackWei: '600' },
-        { name: 'Super Rare', editions: [1], allocated: [1], buybackWei: '2000' },
-      ],
-    } });
-    return;
-  }
   if (url.pathname === '/v1/nfts') {
     writeJson(res, 200, page([{ universalTokenId: 'mainnet-token' }], url));
     return;

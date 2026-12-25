@@ -62,9 +62,8 @@ Batch listings and release configuration are available through
 `rare.listing.batch` and `rare.listing.release`; ERC-1155 collection,
 listing, and offer behavior is nested under its corresponding intent namespace.
 
-See [RARE-backed Packs V2 on Sepolia](docs/packs-v2.md) for artist setup,
+See [RARE-backed Packs on Sepolia](docs/packs.md) for artist setup,
 ETH, USDC and RARE checkout, shared repack inventory and collector choices.
-Use [V1 Packs and RePacks](docs/packs.md) for existing ETH claims.
 See [Eligibility client](docs/eligibility.md) for creator rules, SKU claims, and Listing requirements.
 For frontend implementation, use [Build SuperRare cart features through the SDK](docs/superrare-com-cart-handoff.md).
 

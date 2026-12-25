@@ -1,6 +1,4 @@
-import { createPacksV2Api } from './packs-v2-api.js';
-import { planPacks, verifyPackPlan } from './packs-core.js';
-import type { PackPlanningNamespace } from './types/packs.js';
+import { createPacksApi } from './packs-api.js';
 import { createPublicMessagingClient } from './public-messaging-client.js';
 import type { PublicMessagingClient } from './types/messaging.js';
 import { dropListQuery, normalizeDropId, parseDrop, type DropAnnouncement, type DropListOptions } from './drops-core.js';
@@ -44,8 +42,7 @@ export type RareApiOptions = {
 };
 
 export type RareApi = {
-  packsV2: ReturnType<typeof createPacksV2Api>;
-  planPacks: PackPlanningNamespace['planViaApi'];
+  packs: ReturnType<typeof createPacksApi>;
   messaging: PublicMessagingClient;
   getDrops: (options: DropListOptions) => Promise<SearchPageResponse<DropAnnouncement>>;
   getDrop: (dropId: string) => Promise<DropAnnouncement>;
@@ -146,14 +143,8 @@ export function createRareApi(options: RareApiOptions = {}): RareApi {
     return data.data;
   };
   return {
-    packsV2: createPacksV2Api(client),
+    packs: createPacksApi(client),
     messaging: createPublicMessagingClient(client),
-    async planPacks({ tierCounts, floorPriceWei, reserved, clearingPriceWei }) {
-      const body = { tierCounts, floorPriceWei, reserved, clearingPriceWei };
-      const expected = planPacks(body);
-      const { data } = await client.POST('/v1/packs/plan', { body });
-      return verifyPackPlan(data?.data, expected);
-    },
     async getDrops(options) { const { data } = await client.GET('/v1/drops', { params: { query: dropListQuery(options) } }); return parsePostPage(data, parseDrop); },
     async getDrop(dropId) { const id = normalizeDropId(dropId); const { data } = await client.GET('/v1/drops/{dropId}', { params: { path: { dropId: id } } }); return parsePostData(data, parseDrop); },
     async getPosts(input, options) { const { data } = await client.GET('/v1/posts', { params: { query: userQuery(input, favoritePageQuery(options)) } }); return parsePostPage(data, parsePost); },

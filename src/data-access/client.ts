@@ -1,6 +1,5 @@
 import type { Hex } from 'viem';
-import type { PackV2PlanParams, PackV2Plan, PackV2QuoteParams, PackV2Quote, PackV2Order } from '../sdk/types/packs-v2.js';
-import type { PackPlanParams, PackPlan } from '../sdk/types/packs.js';
+import type { PackPlanParams, PackPlan, PackQuoteParams, PackQuote, PackOrder } from '../sdk/types/packs.js';
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.js';
 import type { paths as CartPaths } from './cart-schema.js';
@@ -16,16 +15,10 @@ type PackPost<Input, Output> = {
   };
 };
 type ApiPaths = paths & CommercePaths & {
-  '/v1/packs/v2/plan': PackPost<PackV2PlanParams, PackV2Plan>;
-  '/v1/packs/v2/quote': PackPost<Omit<PackV2QuoteParams, 'contract'>, PackV2Quote>;
-  '/v1/packs/v2/relay': PackPost<{ order: PackV2Order; signature: Hex }, { hash: Hex }>;
-  '/v1/packs/v2/reveal': PackPost<{ openingId: string }, { hash: Hex }>;
-  '/v1/packs/plan': {
-    post: {
-      requestBody: { content: { 'application/json': PackPlanParams } };
-      responses: { 200: { content: { 'application/json': { data: PackPlan } } } };
-    };
-  };
+  '/v1/packs/plan': PackPost<PackPlanParams, PackPlan>;
+  '/v1/packs/quote': PackPost<Omit<PackQuoteParams, 'contract'>, PackQuote>;
+  '/v1/packs/relay': PackPost<{ order: PackOrder; signature: Hex }, { hash: Hex }>;
+  '/v1/packs/reveal': PackPost<{ openingId: string }, { hash: Hex }>;
 };
 
 const errorMiddleware: Middleware = {

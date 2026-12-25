@@ -1,125 +1,142 @@
-# Packs and RePacks on Ethereum Sepolia
+# RARE-backed Packs on Sepolia
 
-Use Sepolia test ETH only. This pilot draws with future block hashes. Its
-randomness is unsuitable for real value. Pass a trusted deployment as
-`contract` on every chain call. The SDK checks the chain and simulates writes.
-It cannot establish whether a contract you supply is trustworthy.
+Use Sepolia test assets only. Import `getPacksAddress` and `packsAbi` from
+`@rareprotocol/rare-sdk/contracts` for independent contract access.
 
-## Plan the editions
+## Artist setup
 
-Both planning methods work without a wallet or RPC. The API method requires
-a Rare API instance with `POST /v1/packs/plan`. It rejects a response that
-disagrees with the local model.
+A full hundred has 80 Common, 15 Uncommon, four Rare and one unique Super
+Rare. Supply equals 100 times the Super Rare URI count. Commit one or more
+distinct URIs per tier, with at most 64 works total. A successful settlement
+creates a new sealed ERC-1155 collection. Record chain ID, collection and
+token ID together. A fully refunded auction creates no collection.
 
 ```ts
 import { createRareClient } from '@rareprotocol/rare-sdk';
+import { getPacksAddress } from '@rareprotocol/rare-sdk/contracts';
+import { parseUnits } from 'viem';
 
-const { packs } = createRareClient({ apiBaseUrl });
-const input = { tierCounts: [3, 2, 5, 2], floorPriceWei: '1000000000000000', reserved: 147 };
-const plan = packs.plan(input);
-const verified = await packs.planViaApi(input);
-```
-
-Supply equals 100 times the Super Rare artwork count. This example escrows
-200 editions. The first 100 reservations fill, the next 47 get refunded,
-and 100 editions remain unallocated. Each complete 100 contains 80 Common,
-15 Uncommon, 4 Rare and 1 Super Rare. Within each tier, the first artworks
-receive any remainder. For the three Common artworks above, `editions` is
-`[54, 53, 53]` and `allocated` is `[27, 27, 26]`.
-
-Omit `reserved` to model a sellout. Floor and optional sellout
-`clearingPriceWei` are positive decimal multiples of 100 wei. The clearing
-price ranges from floor to five times floor. Partial sales clear at floor,
-with no proceeds or offers below 100 reservations. The plan shows the
-initial artist share (10%), fee (5%) and offer reserve (85%).
-
-## Artist
-
-Use a Sepolia client with the artist's wallet. Call
-`rare.collection.erc1155.createToken` for each artwork with `maxSupply`
-equal to its planned `editions` entry. Mint exactly that quantity to the
-artist with `rare.collection.erc1155.mintBatch`. Keep the returned token IDs
-in artist order, grouped into the four tiers. Each ID must be unique.
-
-```ts
-const { packs } = createRareClient({ publicClient, walletClient });
-await packs.approve({ contract, collection, approved: true });
-const { dropId } = await packs.createDrop({
-  contract, collection, ids, floorPrice: BigInt(input.floorPriceWei), startsAt: 0n,
+const contract = getPacksAddress('sepolia');
+const artist = createRareClient({ publicClient, walletClient: artistWallet, apiBaseUrl }).packs;
+const floorPrice = parseUnits('100', 18);
+const preview = artist.plan({
+  tierCounts: [1, 1, 1, 2], floorPriceRare: String(floorPrice),
+  reserved: 147, depositedRare: String(147n * floorPrice * 2n),
 });
-await packs.approve({ contract, collection, approved: false });
+const { dropId } = await artist.createDrop({
+  contract, name: 'Field Notes', symbol: 'FIELD', floorPrice, startsAt: 0n,
+  uris: [[common], [uncommon], [rare], [superRareA, superRareB]],
+});
 ```
 
-This approval grants the Packs operator access to **all** the artist's
-tokens in the collection. Revoke it after escrow, including if you abandon
-a failed creation. Check `isApproved({ contract, collection, account })` if
-unsure. An unchanged approval skips the transaction. Set `startsAt` to zero
-for an immediate auction or supply a future Unix timestamp in seconds.
-Read `duration` and `offerDuration` for deployment-specific timing.
+`plan` works offline. `planViaApi` also checks the response from
+`POST /v1/packs/plan`. Use decimal strings in RARE base units for all
+planning amounts. The floor and clearing price must be positive multiples
+of 100 base units. `reserved` defaults to full supply. `depositedRare`
+defaults to the total for all reservations at the assumed clearing price.
 
-After settlement call `reclaimUnsold` if the drop did not sell out.
-Inspect sold-back inventory with `returned({ contract, dropId, tokenId })`.
-Use `releaseReturned` with an explicit quantity and recipient to transfer it.
-
-## Collector
+## Review a quote
 
 ```ts
-const { packs } = createRareClient({ publicClient, walletClient });
-const drop = { contract, dropId };
-const maxPrice = await packs.currentPrice(drop);
-const { reservationId } = await packs.reserve({ ...drop, quantity: 1n, maxPrice });
+const packs = createRareClient({ publicClient, walletClient: collectorWallet, apiBaseUrl }).packs;
+const quote = await packs.quote({
+  contract, payer, recipient: payer, route: 0, dropId: String(dropId),
+  quantity: '1', input: 'ETH', slippageBps: 100,
+});
 ```
 
-Reservation deposits equal quantity times the price cap. Anyone can
-`settle(drop)` after sellout or the deadline. Check `getDrop(drop)` first.
-The payer calls `claim({ contract, reservationId })` for unopened packs
-and any refund. Only complete groups of 100 are allocated, in reservation order.
+`quote` also works on an API-only client. Use the matching Rare API
+instance. The caller supplies the trusted vault address independently. Show
+the following before requesting any wallet action.
+
+- `order.payer`, `recipient`, `route`, `dropId` and `quantity`.
+- `order.input` and exact `amountIn`. ETH uses the zero address and wei,
+  USDC uses six decimals and RARE uses 18. Pass `amountIn` explicitly or
+  review the API estimate. Direct RARE skips the swap.
+- `unitPriceRare`, `order.maxRare` (total RARE credited), `order.minOut`,
+  `expectedOut`, `change`, `priceImpactBps`, Unix `order.deadline` and
+  `refundTerms`. A swap returns any excess RARE immediately to the payer.
+  There is no reverse swap. A 90% fall in RARE's USD price reduces the
+  indicative dollar value by 90% even when every liability is funded.
+- `odds` by drop and tier, including copies, total, original and current
+  offers, plus `windowSeconds`. Primary offers are indicative until clearing.
+  Repack offers apply to this purchase only.
+
+Route 0 reserves a primary drop. An optional `maxRare` deposit must divide
+evenly across units. Route 1 selects returned inventory by drop. Route 2
+uses `dropId: '0'` for the global pool. Both repack routes use quantity
+`'1'` and share the same stock. For a saved quote, validate the parsed JSON
+with `packs.parseQuote({ contract, quote })` and review the values again.
+The parser validates structure, arithmetic and expiry. It cannot prove
+the provenance of a file, current liquidity or a fair exchange rate.
+
+## Commit once
 
 ```ts
-const { quantity, refund } = await packs.claim({ contract, reservationId });
-if (quantity > 0n) {
-  const { openingId, drawBlock } = await packs.openPack(drop);
-  // Wait for the chain to pass drawBlock and this opening to reach head(drop).
+const checkout = { contract, order: quote.order };
+const purchase = await packs.buy(checkout); // ETH travels with the wallet transaction
+```
+
+For RARE or USDC first call `packs.approve(checkout)` if necessary. This
+checks nonce, digest, sale terms, token, balance and allowance. It skips an
+already sufficient approval and otherwise approves the exact input to the
+vault. An approval persists independently if a later purchase fails. Inspect
+the returned spender and allowance before retrying. Use `buy` for direct
+checkout or `relay` for a signed ERC-20 order, once per purchase.
+
+The SDK constructs EIP-712 data locally, checks the Sepolia vault digest,
+simulates payment and verifies the signature before sending it to
+`POST /v1/packs/relay`. It checks the receipt and the vault's purchase
+event. The relayer supports EOA signatures. A quote or allowance alone
+cannot authorize a purchase. If the result is uncertain, check the payer's
+`nonces` and look up `Purchased` by payer and original nonce before retrying.
+Do not request a fresh order until the original is accounted for.
+
+## Reveal and choose
+
+For reservations, anyone can `settle({ contract, dropId })` after sellout or
+expiry. The payer claims. Filled units go to the recipient and refunds go
+to the payer's RARE credits. Under 100 units everything is refunded.
+647 deposits at 200 RARE with 600 fills at 100 RARE leave 69,400 RARE in
+refunds before distributions.
+
+```ts
+const claimed = await packs.claim({ contract, reservationId: purchase.id });
+if (claimed.quantity > 0n) {
+  const { openingId, drawBlock } = await packs.openPack({ contract, dropId });
+  // Persist openingId and wait until the chain passes drawBlock.
 }
 ```
 
-Call `reveal({ contract, openingId })` after the draw block. A stale block
-hash produces a new `drawBlock` in the result. Retry after that block.
-Otherwise inspect `tokenId`, zero-based `tier`, `offer` and `expiresAt`.
-The collector can `keep` the edition or `sellBack` before expiry. After the
-deadline anyone can `expire` the offer to credit the artist. The collector
-can still keep the edition. Inspect balances via `credits({ contract, account })`
-and call `withdraw({ contract })` for ETH. The SDK waits for a successful
-receipt and returns `txHash`, `receipt` and event fields for each write.
+For a repack, `purchase.id` is already the opening ID. Read `getOpening`
+for its draw block. After that block, call `revealViaApi({ contract, openingId })`
+or directly call `reveal` with the same arguments. Both resolve the same
+draw. The future-block hash, validator influence and deterministic fallback
+after hash expiry make this experimental and unsuitable for real value.
+A stalled operator can be bypassed by any caller. Check opening status before
+retrying. One pending repack blocks both routes until resolved.
 
-## RePacks
+Only the recipient may `keep` or `sellBack` with that opening ID. The latter
+credits the displayed RARE once and returns the copy to inventory. After
+the deadline anyone may `expire` the offer. The collector retains the right
+to keep the art. Use `credits({ contract, account })` and `withdraw({ contract })`
+for RARE earnings, refunds and sellbacks. No API or Cart is needed for these
+actions. Primary batches of 1–50 use `openBatch` with a drop ID and quantity.
+Use the first opening ID and quantity for `revealBatch` or `sellBackBatch`.
+Check every returned event before taking a batch of offers.
 
-RePacks uses a separate contract and credit ledger. The artist can authorize
-it for sold-back inventory across their drops. Only authorize a trusted
-operator. Check the source deployment via `repacks.packs({ contract: repacker })`.
-Revoke with `approved: false` to prevent further allocations.
+## Inventory and reconciliation
 
-```ts
-const { packs, repacks } = createRareClient({ publicClient, walletClient });
-await packs.setRepacker({ contract, repacker, approved: true });
-const item = { contract: repacker, dropId, tokenId };
-const collateral = await repacks.collateral(item);
-const { listingId, poolId } = await repacks.list({ ...item, global: false, collateral });
-```
+Call `works` and `repackQuote` with `{ contract, dropId }` (zero for global).
+Reason codes are 0 available, 1 empty, 2 busy, 3 insufficient coverage and
+4 no offer above price. Activate staged returns with `activate` using the
+original drop and token IDs after the pending repack resolves. A purchase
+reserves its maximum offer at commitment. Future sales reprice. Credit goes
+to the registered artist of the actual drawn work.
 
-Use `global: true` for the shared pool of editions with the same clearing price. Inspect `getListing` or `delist`
-using the RePacks address and listing ID. Collectors can query `stock`,
-`pending` and `price` by pool ID before direct checkout. Use `listingAt` with a zero-based
-slot to inspect each listing. A pending draw freezes the pool until reveal.
-
-```ts
-const pool = { contract: repacker, poolId };
-const price = await repacks.price(pool);
-const { openingId, drawBlock } = await repacks.buy({ ...pool, price });
-```
-
-Use `buyFor` with an additional `collector` address to pay for another wallet's
-draw. After the draw block, use the RePacks namespace for `reveal`, `getOpening`,
-`keep`, `sellBack`, `expire`, `credits` and `withdraw`. A successful reveal
-identifies the underlying listing. Both ABIs are available as `packsAbi`
-and `repacksAbi` from `@rareprotocol/rare-sdk/contracts`.
+At a common block, absent unsolicited transfers, the vault's RARE balance
+equals `freeCash + escrow + refunds + totalCredits + locked + pendingArtist`.
+The artist and platform earn 10% and 5%. The 55%, 100%, 275% and 1,000%
+primary offers lock 80% per full hundred. The remaining 5% adds free cash.
+The optional `approveFunds` and `fund` calls donate RARE to this common
+reserve. Funding creates no draw or withdrawal entitlement.

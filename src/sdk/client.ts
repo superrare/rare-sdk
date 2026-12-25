@@ -1,4 +1,3 @@
-import { planPacks } from './packs-core.js';
 import { createUtilsNamespace } from './utils.js';
 import { getAddress } from 'viem';
 import { resolveRareApiBaseUrl } from '../data-access/base-url.js';
@@ -61,8 +60,7 @@ export function createRareClient(config: RareManagedClientConfig | RareExternalC
 
 function createPublicFeatures(api: RareApi): RarePublicFeatures {
   return {
-    packsV2: api.packsV2.planning,
-    packs: { plan: planPacks, planViaApi: api.planPacks },
+    packs: api.packs.planning,
     utils: createUtilsNamespace(),
     token: { getPrice: api.getTokenPrice },
     search: { liquidEditions: api.searchLiquidEditions, nfts: api.searchNfts, collections: api.searchCollections, events: api.searchEvents },

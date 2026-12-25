@@ -61,6 +61,7 @@ export type ContractAddresses = {
   swapRouter?: Address;
   v4Quoter?: Address;
   cart?: Address;
+  packs?: Address;
   cartLens?: Address;
   cartHashes?: Address;
   subdomainRegistrar?: Address;
@@ -92,6 +93,7 @@ export const contractAddresses: Partial<Record<SupportedChain, ContractAddresses
     liquidFactory: getAddress('0xb1777091C953fa2aC1fD67f2b3e2f61343F5Ce5e'),
     swapRouter: getAddress('0x429c3Ee66E7f6CDA12C5BadE4104aF3277aA2305'),
     v4Quoter: getAddress('0x61B3f2011A92d183C7dbaDBdA940a7555Ccf9227'),
+    packs: getAddress('0x60ed115f23d9a09ade210c40f2db1e27aa60a40f'),
     cart: getAddress('0xACfF2622f53f360274df3014DC135EfDC058786B'),
     subdomainRegistrar: getAddress('0x72727a1183C1a0F96f7b0f3A56F47398158A1A88'),
     cartLens: getAddress('0xD9f2ED84317D517fc8e393227D76c63227e3f823'),
@@ -480,6 +482,10 @@ export function getV4QuoterAddress(chain: SupportedChain): Address {
     throw new Error(`Uniswap V4 quoter is not configured for "${chain}". Supported chains: mainnet, sepolia, base, base-sepolia`);
   }
   return address;
+}
+
+export function getPacksAddress(chain: SupportedChain): Address {
+  return requireContractAddress(chain, 'packs');
 }
 
 export function getCartAddress(chain: SupportedChain): Address {

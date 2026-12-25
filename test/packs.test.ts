@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { encodeFunctionData, hashTypedData, maxUint128, zeroAddress, zeroHash } from 'viem';
-import { packsV2Abi } from '../src/sdk/contracts.js';
-import { buildOrder, planDropV2, planV2, quoteRequest, rare, usdc, verifyPlanV2, verifyQuoteV2 } from '../src/sdk/packs-v2-core.js';
+import { getPacksAddress, packsAbi } from '../src/sdk/contracts.js';
+import { buildOrder, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
 
 const contract = '0x1000000000000000000000000000000000000000';
 const payer = '0x2000000000000000000000000000000000000000';
@@ -11,10 +11,10 @@ const units = 10n ** 18n;
 const amount = (value: number) => String(BigInt(value) * units);
 const primary = { tierCounts: [3, 1, 5, 7], floorPriceRare: amount(100) };
 
-describe('Packs V2 settlement in RARE', () => {
+describe('Packs settlement in RARE', () => {
   it.each([[99,0,19800], [100,100,10000], [101,100,10200], [647,600,69400]])(
     'protects refunds, shares and outstanding offers for %i reservations', (reserved,sold,refund) => {
-      const result = planV2({ ...primary, reserved, depositedRare: amount(reserved * 200) });
+      const result = planPacks({ ...primary, reserved, depositedRare: amount(reserved * 200) });
       expect(result).toMatchObject({
         sold, refunded: reserved - sold, refundRare: amount(refund), grossRare: amount(100 * sold),
         lockedRare: amount(80 * sold), freeRare: amount(5 * sold), feeRare: amount(5 * sold), artistRare: amount(10 * sold),
@@ -22,14 +22,14 @@ describe('Packs V2 settlement in RARE', () => {
       expect(result.tiers.flatMap(t => t.allocated).reduce((sum,n) => sum + n)).toBe(sold);
       const locked = result.tiers.reduce((sum,t) => sum + BigInt(t.buybackRare) * BigInt(t.allocated.reduce((a,b) => a+b)), 0n);
       expect(locked).toBe(BigInt(result.lockedRare));
-      expect(() => verifyPlanV2({ ...result, lockedRare: '1' }, result)).toThrow();
+      expect(() => verifyPlan({ ...result, lockedRare: '1' }, result)).toThrow();
     });
 
   it('handles sellout pricing and partial issuance in artist order', () => {
-    const partial = planV2({ ...primary, reserved: 101 });
+    const partial = planPacks({ ...primary, reserved: 101 });
     expect(partial.tiers[0]?.allocated).toEqual([27,27,26]);
     expect(partial.tiers[2]?.allocated).toEqual([1,1,1,1,0]);
-    const full = planV2({ ...primary, clearingPriceRare: amount(500), depositedRare: amount(350000) });
+    const full = planPacks({ ...primary, clearingPriceRare: amount(500), depositedRare: amount(350000) });
     expect(full.tiers.map(t => t.buybackRare)).toEqual([275,500,1375,5000].map(amount));
     expect(full.refundRare).toBe('0');
   });
@@ -39,14 +39,14 @@ describe('Packs V2 settlement in RARE', () => {
     { tierCounts: [1,1,5,1] }, { tierCounts: [60,1,1,3] }, { floorPriceRare: String(2n ** 96n * 100n) },
     { floorPriceRare: '110' }, { floorPriceRare: '000' }, { clearingPriceRare: amount(501) },
   ])('rejects invalid terms %o', fields => {
-    expect(() => planV2({ ...primary, ...fields })).toThrow();
+    expect(() => planPacks({ ...primary, ...fields })).toThrow();
   });
 
   it('checks unique metadata, byte limits and ABI-compatible artist order', () => {
     const drop = { contract, name: 'Works', symbol: 'WRK', uris: [['a'],['b'],['c'],['d','e']], floorPrice: 100n, startsAt: 0n } as const;
-    expect(encodeFunctionData({ abi: packsV2Abi, functionName: 'createDrop', args: planDropV2(drop) })).toMatch(/^0x/);
-    expect(() => planDropV2({ ...drop, uris: [['a'],['b'],['c'],['d','b']] })).toThrow(/unique/);
-    expect(() => planDropV2({ ...drop, uris: [['é'.repeat(81)],['b'],['c'],['d']] })).toThrow(/160/);
+    expect(encodeFunctionData({ abi: packsAbi, functionName: 'createDrop', args: planDrop(drop) })).toMatch(/^0x/);
+    expect(() => planDrop({ ...drop, uris: [['a'],['b'],['c'],['d','b']] })).toThrow(/unique/);
+    expect(() => planDrop({ ...drop, uris: [['é'.repeat(81)],['b'],['c'],['d']] })).toThrow(/160/);
   });
 });
 
@@ -64,18 +64,23 @@ const quote = {
 };
 const request = quoteRequest({ contract, payer, recipient, route: 0, dropId: '1', quantity: '2', input: 'RARE' });
 
-describe('Packs V2 checkout', () => {
+describe('Packs checkout', () => {
+  it('uses the registered Sepolia vault and rejects unsupported chains', () => {
+    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0x60ed115f23d9a09ade210c40f2db1e27aa60a40f');
+    expect(() => getPacksAddress('mainnet')).toThrow(/not configured/);
+  });
+
   it('credits the same RARE across inputs and attaches only native input as value', () => {
     for (const [input, token, amountIn] of [['ETH', zeroAddress, '500000000000'], ['USDC', usdc, '1000000'], ['RARE', rare, amount(200)]] as const) {
       const direct = input === 'RARE';
-      const preview = verifyQuoteV2(contract, {
+      const preview = verifyQuote(contract, {
         ...quote, order: { ...order, input: token, amountIn },
         expectedOut: amount(direct ? 200 : 201), change: amount(direct ? 0 : 1),
       }, now, { ...request, input, amountIn });
       const { typedData, value } = buildOrder(contract, preview.order, now);
       expect(typedData.message.maxRare).toBe(200n * units);
       expect(value).toBe(input === 'ETH' ? BigInt(amountIn) : 0n);
-      expect(encodeFunctionData({ abi: packsV2Abi, functionName: 'buy', args: [typedData.message, '0x'] })).toMatch(/^0x/);
+      expect(encodeFunctionData({ abi: packsAbi, functionName: 'buy', args: [typedData.message, '0x'] })).toMatch(/^0x/);
     }
   });
 
@@ -88,10 +93,10 @@ describe('Packs V2 checkout', () => {
       ...quote, odds, unitPriceRare: '677', expectedOut: '677',
       order: { ...order, route: '2', dropId: '0', quantity: '1', amountIn: '677', minOut: '677', maxRare: '677' },
     };
-    expect(verifyQuoteV2(contract, global, now).odds).toEqual(odds);
-    expect(() => verifyQuoteV2(contract, { ...global, order: { ...global.order, route: '1', dropId: '1' } }, now)).toThrow();
-    expect(() => verifyQuoteV2(contract, { ...global, odds: odds.map(r => ({ ...r, offer: '50' })) }, now)).toThrow();
-    expect(() => verifyQuoteV2(contract, { ...global, odds: odds.slice(1) }, now)).toThrow();
+    expect(verifyQuote(contract, global, now).odds).toEqual(odds);
+    expect(() => verifyQuote(contract, { ...global, order: { ...global.order, route: '1', dropId: '1' } }, now)).toThrow();
+    expect(() => verifyQuote(contract, { ...global, odds: odds.map(r => ({ ...r, offer: '50' })) }, now)).toThrow();
+    expect(() => verifyQuote(contract, { ...global, odds: odds.slice(1) }, now)).toThrow();
   });
 
   it('binds the digest to the deployment, recipient, order and Sepolia domain', () => {
@@ -110,11 +115,11 @@ describe('Packs V2 checkout', () => {
     { amountIn: '0' }, { minOut: '1' }, { input: zeroAddress, amountIn: String(maxUint128 + 1n) },
     { terms: '0xab' }, { recipient: zeroAddress }, { recipient: contract },
   ])('rejects a malformed or substituted order %o', fields => {
-    expect(() => verifyQuoteV2(contract, { ...quote, order: { ...order, ...fields } }, now, request)).toThrow();
+    expect(() => verifyQuote(contract, { ...quote, order: { ...order, ...fields } }, now, request)).toThrow();
   });
 
   it.each([{ chainId: 1 }, { contract: payer }, { change: '1' }, { unitPriceRare: '1' }, { odds: [] }])(
     'rejects a substituted quote %o', fields => {
-      expect(() => verifyQuoteV2(contract, { ...quote, ...fields }, now, request)).toThrow();
+      expect(() => verifyQuote(contract, { ...quote, ...fields }, now, request)).toThrow();
     });
 });
