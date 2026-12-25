@@ -17,7 +17,7 @@ type PackCall<A extends Abi> = {
   } & (K extends ContractFunctionName<A, 'payable'> ? { value: bigint } : { value?: never })
 }[ContractFunctionName<A, 'nonpayable' | 'payable'>];
 
-function createPackContract<A extends Abi>(config: RareClientConfig, abi: A) {
+export function createPackContract<A extends Abi>(config: RareClientConfig, abi: A) {
   const { publicClient } = config;
 
   function target(contract: Address) {
@@ -35,7 +35,7 @@ function createPackContract<A extends Abi>(config: RareClientConfig, abi: A) {
     return context;
   }
 
-  async function write<E extends ContractEventName<A>>(contract: Address, call: PackCall<A>, ...events: E[]) {
+  async function send(contract: Address, call: PackCall<A>) {
     const { address, abi } = target(contract);
     const { walletClient, account } = await wallet();
     // Solidity methods with no return value can simulate successfully at an empty address.
@@ -45,10 +45,14 @@ function createPackContract<A extends Abi>(config: RareClientConfig, abi: A) {
     const receipt = await waitForSuccessfulTransactionReceipt(publicClient, {
       txHash, operation: call.functionName, marketplace: address,
     });
-    return parsePackEvent(abi, address, { txHash, receipt }, events);
+    return { txHash, receipt };
   }
 
-  return { target, write, wallet };
+  async function write<E extends ContractEventName<A>>(contract: Address, call: PackCall<A>, ...events: E[]) {
+    return parsePackEvent(abi, contract, await send(contract, call), events);
+  }
+
+  return { target, send, write, wallet };
 }
 
 export function createPacksNamespace(config: RareClientConfig, planViaApi: PacksNamespace['planViaApi']): PacksNamespace {

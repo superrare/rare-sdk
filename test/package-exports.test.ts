@@ -38,6 +38,7 @@ describe('package exports', () => {
     expect(typeof root.RareAuthError).toBe('function');
     expect(client.createRareClient).toBe(root.createRareClient);
     expect(typeof root.MinterApprovalRequiredError).toBe('function');
+    expect(contracts.packsV2Abi).toContainEqual(expect.objectContaining({ name: 'buy', stateMutability: 'payable' }));
     expect(contracts.packsAbi).toContainEqual(expect.objectContaining({ name: 'reserve', stateMutability: 'payable' }));
     expect(contracts.repacksAbi).toContainEqual(expect.objectContaining({ name: 'buy', stateMutability: 'payable' }));
     expect(typeof contracts.getContractAddresses).toBe('function');
@@ -93,6 +94,8 @@ describe('package exports', () => {
       transport: http(),
     });
     const rare = root.createRareClient({ publicClient });
+    expect(rare.packsV2.relay).toBeTypeOf('function');
+    expect(rare.packsV2.reveal).toBeTypeOf('function');
     expect(rare.packs.createDrop).toBeTypeOf('function');
     expect(rare.repacks.buy).toBeTypeOf('function');
   });

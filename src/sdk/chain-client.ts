@@ -1,3 +1,4 @@
+import { createPacksV2Namespace } from './packs-v2.js';
 import { createPacksNamespace, createRepacksNamespace } from './packs.js';
 import type { CartOrdersNamespace } from './types/orders.js';
 import { getContractAddresses, chainIds } from '../contracts/addresses.js';
@@ -188,6 +189,7 @@ export function createChainClient(config: RareClientConfig, orders: CartOrdersNa
     currency: createCurrencyNamespace(publicClient, chain),
     cart: { ...createCartNamespace(publicClient, runtimeConfig, chain, chainId, addresses, prints.listings.getPreparation, authenticatedFetch), orders },
     prints,
+    packsV2: createPacksV2Namespace(runtimeConfig, api.packsV2),
     packs: createPacksNamespace(runtimeConfig, api.planPacks),
     repacks: createRepacksNamespace(runtimeConfig),
     search: {

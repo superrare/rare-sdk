@@ -61,6 +61,7 @@ export function createRareClient(config: RareManagedClientConfig | RareExternalC
 
 function createPublicFeatures(api: RareApi): RarePublicFeatures {
   return {
+    packsV2: api.packsV2.planning,
     packs: { plan: planPacks, planViaApi: api.planPacks },
     utils: createUtilsNamespace(),
     token: { getPrice: api.getTokenPrice },

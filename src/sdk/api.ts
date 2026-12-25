@@ -1,3 +1,4 @@
+import { createPacksV2Api } from './packs-v2-api.js';
 import { planPacks, verifyPackPlan } from './packs-core.js';
 import type { PackPlanningNamespace } from './types/packs.js';
 import { createPublicMessagingClient } from './public-messaging-client.js';
@@ -43,6 +44,7 @@ export type RareApiOptions = {
 };
 
 export type RareApi = {
+  packsV2: ReturnType<typeof createPacksV2Api>;
   planPacks: PackPlanningNamespace['planViaApi'];
   messaging: PublicMessagingClient;
   getDrops: (options: DropListOptions) => Promise<SearchPageResponse<DropAnnouncement>>;
@@ -144,6 +146,7 @@ export function createRareApi(options: RareApiOptions = {}): RareApi {
     return data.data;
   };
   return {
+    packsV2: createPacksV2Api(client),
     messaging: createPublicMessagingClient(client),
     async planPacks({ tierCounts, floorPriceWei, reserved, clearingPriceWei }) {
       const body = { tierCounts, floorPriceWei, reserved, clearingPriceWei };
