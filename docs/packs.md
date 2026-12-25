@@ -104,17 +104,25 @@ refunds before distributions.
 const claimed = await packs.claim({ contract, reservationId: purchase.id });
 if (claimed.quantity > 0n) {
   const { openingId, drawBlock } = await packs.openPack({ contract, dropId });
-  // Persist openingId and wait until the chain passes drawBlock.
+  // Persist openingId before waiting. The worker sponsors the draw.
+  const result = await packs.waitForReveal({ contract, openingId });
 }
 ```
 
-For a repack, `purchase.id` is already the opening ID. Read `getOpening`
-for its draw block. After that block, call `revealViaApi({ contract, openingId })`
-or directly call `reveal` with the same arguments. Both resolve the same
-draw. The future-block hash, validator influence and deterministic fallback
-after hash expiry make this experimental and unsuitable for real value.
-A stalled operator can be bypassed by any caller. Check opening status before
-retrying. One pending repack blocks both routes until resolved.
+For repacks, use `purchase.id` as the opening ID. No second wallet prompt
+is needed. A timeout stops polling only. On reload, call `waitForReveal` with
+the same ID and check the returned status before showing actions. The wait
+can be aborted with a signal. Direct recovery via `reveal` is available for
+the next eligible ID after its draw block. Block producers may influence
+the entropy. This pilot is for test assets only.
+
+All paid primary entitlements can queue before a single reveal. Their full
+fixed schedule is protected at settlement. New repacks individually lock
+their highest quoted offer. `pendingRepack` returns the first queued ID,
+`repackCount` gives the number pending, and `waveBlock` is the admission cutoff.
+Use `available` for conservative remaining capacity. Odds use the frozen stock
+snapshot. Global orders resolve before collection orders, FIFO per route.
+The vault rejects stale quotes before accepting payment.
 
 Only the recipient may `keep` or `sellBack` with that opening ID. The latter
 credits the displayed RARE once and returns the copy to inventory. After
@@ -122,15 +130,14 @@ the deadline anyone may `expire` the offer. The collector retains the right
 to keep the art. Use `credits({ contract, account })` and `withdraw({ contract })`
 for RARE earnings, refunds and sellbacks. No API or Cart is needed for these
 actions. Primary batches of 1–50 use `openBatch` with a drop ID and quantity.
-Use the first opening ID and quantity for `revealBatch` or `sellBackBatch`.
+Start with 10 per transaction on Sepolia and estimate gas before sending. Use the first opening ID and quantity for `sellBackBatch`.
 Check every returned event before taking a batch of offers.
 
 ## Inventory and reconciliation
 
 Call `works` and `repackQuote` with `{ contract, dropId }` (zero for global).
-Reason codes are 0 available, 1 empty, 2 busy, 3 insufficient coverage and
-4 no offer above price. Activate staged returns with `activate` using the
-original drop and token IDs after the pending repack resolves. A purchase
+Reason codes are 0 available, 1 empty, 2 at capacity or drawing, 3 insufficient coverage and
+4 no offer above price. The worker activates staged returns when the queue drains. Manual recovery uses `activate` with the original drop and token IDs. A purchase
 reserves its maximum offer at commitment. Future sales reprice. Credit goes
 to the registered artist of the actual drawn work.
 

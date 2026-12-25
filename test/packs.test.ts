@@ -65,8 +65,16 @@ const quote = {
 const request = quoteRequest({ contract, payer, recipient, route: 0, dropId: '1', quantity: '2', input: 'RARE' });
 
 describe('Packs checkout', () => {
+  it('resumes the same opening after an interrupted wait without another purchase', async () => {
+    const { waitForAllocation } = await import('../src/sdk/packs-wait-shell.js');
+    const read = async () => ({ status: 1, id: 77n });
+    await expect(waitForAllocation(read, 10)).rejects.toThrow(/Resume/);
+    await expect(waitForAllocation(async () => ({ status: 2, id: 77n }), 100)).resolves.toEqual({ status: 2, id: 77n });
+    await expect(waitForAllocation(async () => ({ status: 0 }), 100)).rejects.toThrow(/Unknown/);
+  });
+
   it('uses the registered Sepolia vault and rejects unsupported chains', () => {
-    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0x60ed115f23d9a09ade210c40f2db1e27aa60a40f');
+    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0xcbfc8deec3a775eb6c498a2f3a02050cc4f688e1');
     expect(() => getPacksAddress('mainnet')).toThrow(/not configured/);
   });
 

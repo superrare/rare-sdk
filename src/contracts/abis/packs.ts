@@ -2,6 +2,17 @@ import { parseAbi } from 'viem';
 
 /** Sepolia IPacks interface. */
 export const packsAbi = parseAbi([
+  'function repackCount() view returns (uint256)',
+  'function waveBlock() view returns (uint256)',
+  'function nextPending(uint256 id) view returns (uint256)',
+  'function available(uint256 drop) view returns (uint256)',
+  'function drawHash(uint256 height) view returns (bytes32)',
+  'function jobs(uint256 primaryDrop, uint256 limit) view returns ((uint256 id, uint256 route, uint256 dropId, uint256 drawBlock, bytes32 seed)[])',
+  'function allocate((uint256 id, uint256 dropId, uint256 tokenId)[] picks)',
+  'function checkpoint(uint256 height, bytes[] headers)',
+  'function flush(uint256 limit)',
+  'function stagedCount() view returns (uint256)',
+  'event Committed(uint256 indexed openingId, bytes32 indexed digest, bytes32 terms)',
   'function activate(uint256 dropId, uint256 tokenId)',
   'function adapter() view returns (address)',
   'function buy((address payer, address recipient, uint256 route, uint256 dropId, uint256 quantity, address input, uint256 amountIn, uint256 minOut, uint256 maxRare, bytes32 terms, uint256 nonce, uint256 deadline) order, bytes signature) payable returns (uint256)',

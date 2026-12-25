@@ -108,6 +108,11 @@ type BatchWrite<E extends 'Revealed' | 'SoldBack'> =
 export type PacksNamespace = PackPlanningNamespace & {
   getDrop: View<PackDropParams, 'getDrop'>;
   getReservation: View<PackReservationParams, 'getReservation'>;
+  waitForReveal: View<PackOpeningParams & { timeoutMs?: number; signal?: AbortSignal }, 'getOpening'>;
+  available: View<PackDropParams, 'available'>;
+  repackCount: View<PackContractParams, 'repackCount'>;
+  waveBlock: View<PackContractParams, 'waveBlock'>;
+  nextPending: View<PackOpeningParams, 'nextPending'>;
   getOpening: View<PackOpeningParams, 'getOpening'>;
   works: View<PackDropParams, 'works'>;
   repackQuote: View<PackDropParams, 'quote'>;

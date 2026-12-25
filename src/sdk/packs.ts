@@ -1,6 +1,7 @@
 import { erc20Abi, hashTypedData, isAddressEqual, parseEventLogs, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
 import { packsAbi as abi } from '../contracts/abis/packs.js';
+import { waitForAllocation } from './packs-wait-shell.js';
 import { requireWallet } from './wallet-shell.js';
 import { packAddress, packUint, parsePackEvent, buildOrder, planDrop, rare, usdc } from './packs-core.js';
 import { nowSeconds, type createPacksApi } from './packs-api.js';
@@ -211,6 +212,21 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     getReservation: ({ contract, reservationId }) => rpc.readContract({
       ...target(contract), functionName: 'getReservation', args: [reservation(reservationId)],
     }),
+    repackCount: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'repackCount' }),
+    waveBlock: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'waveBlock' }),
+    available: ({ contract, dropId }) => rpc.readContract({
+      ...target(contract), functionName: 'available', args: [pool(dropId)],
+    }),
+    nextPending: ({ contract, openingId }) => rpc.readContract({
+      ...target(contract), functionName: 'nextPending', args: [opening(openingId)],
+    }),
+    async waitForReveal({ contract, openingId, timeoutMs = 180000, signal }) {
+      const address = target(contract);
+      const id = opening(openingId);
+      return waitForAllocation(() => rpc.readContract({
+        ...address, functionName: 'getOpening', args: [id],
+      }), timeoutMs, signal);
+    },
     getOpening: ({ contract, openingId }) => rpc.readContract({
       ...target(contract), functionName: 'getOpening', args: [opening(openingId)],
     }),
