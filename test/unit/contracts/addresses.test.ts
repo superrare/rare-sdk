@@ -36,6 +36,7 @@ describe('chain and currency helpers', () => {
 
   it('resolves deployed contract addresses for configured chains', () => {
     expect(getContractAddresses('sepolia')).toEqual({
+      packs: getAddress('0xef7d008493dfecf54c32aa2c7b670d082b1a4367'),
       factory: getAddress('0x3c7526a0975156299ceef369b8ff3c01cc670523'),
       auction: getAddress('0xC8Edc7049b233641ad3723D6C60019D1c8771612'),
       rareBridge: getAddress('0xdC168291658f6C5F1D0b33E573c4d289DCA9dD08'),

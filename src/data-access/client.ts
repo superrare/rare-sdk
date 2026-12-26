@@ -1,9 +1,24 @@
+import type { Hex } from 'viem';
+import type { PackPlanParams, PackPlan, PackQuoteParams, PackQuote, PackOrder } from '../sdk/types/packs.js';
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.js';
 import type { paths as CartPaths } from './cart-schema.js';
 import type { paths as CommercePaths } from './commerce-schema.js';
 import { RareApiError, parseApiError } from './errors.js';
 import { resolveRareApiBaseUrl } from './base-url.js';
+
+// Sepolia prototype routes, pending inclusion in the published OpenAPI schema.
+type PackPost<Input, Output> = {
+  post: {
+    requestBody: { content: { 'application/json': Input } };
+    responses: { 200: { content: { 'application/json': { data: Output } } } };
+  };
+};
+type ApiPaths = paths & CommercePaths & {
+  '/v1/packs/plan': PackPost<PackPlanParams, PackPlan>;
+  '/v1/packs/quote': PackPost<Omit<PackQuoteParams, 'contract'>, PackQuote>;
+  '/v1/packs/relay': PackPost<{ order: PackOrder; signature: Hex }, { hash: Hex }>;
+};
 
 const errorMiddleware: Middleware = {
   async onResponse({ response, request }) {
@@ -27,8 +42,8 @@ const errorMiddleware: Middleware = {
 export function createApiClient(
   baseUrl?: string,
   fetch?: typeof globalThis.fetch,
-): ReturnType<typeof createClient<paths & CommercePaths>> {
-  const client = createClient<paths & CommercePaths>({
+): ReturnType<typeof createClient<ApiPaths>> {
+  const client = createClient<ApiPaths>({
     baseUrl: resolveRareApiBaseUrl(baseUrl),
     ...(fetch === undefined ? {} : { fetch }),
   });

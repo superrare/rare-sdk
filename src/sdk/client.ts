@@ -60,6 +60,7 @@ export function createRareClient(config: RareManagedClientConfig | RareExternalC
 
 function createPublicFeatures(api: RareApi): RarePublicFeatures {
   return {
+    packs: api.packs.planning,
     utils: createUtilsNamespace(),
     token: { getPrice: api.getTokenPrice },
     search: { liquidEditions: api.searchLiquidEditions, nfts: api.searchNfts, collections: api.searchCollections, events: api.searchEvents },

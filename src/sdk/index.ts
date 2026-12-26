@@ -1,6 +1,7 @@
 export { createRareClient } from './client.js';
 
 export type * from './types/common.js';
+export type * from './types/packs.js';
 export type * from './types/client.js';
 export type * from './types/auction.js';
 export type * from './types/offer.js';

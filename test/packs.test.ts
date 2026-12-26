@@ -1,0 +1,133 @@
+import { describe, it, expect } from 'vitest';
+import { encodeFunctionData, hashTypedData, maxUint128, zeroAddress, zeroHash } from 'viem';
+import { getPacksAddress, packsAbi } from '../src/sdk/contracts.js';
+import { snapshotTerms, buildOrder, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
+
+const contract = '0x1000000000000000000000000000000000000000';
+const payer = '0x2000000000000000000000000000000000000000';
+const recipient = '0x3000000000000000000000000000000000000000';
+const now = 100000n;
+const units = 10n ** 18n;
+const amount = (value: number) => String(BigInt(value) * units);
+const primary = { tierCounts: [3, 1, 5, 7], floorPriceRare: amount(100) };
+
+describe('Packs settlement in RARE', () => {
+  it.each([[99,0,19800], [100,100,10000], [101,100,10200], [647,600,69400]])(
+    'protects refunds, shares and outstanding offers for %i reservations', (reserved,sold,refund) => {
+      const result = planPacks({ ...primary, reserved, depositedRare: amount(reserved * 200) });
+      expect(result).toMatchObject({
+        sold, refunded: reserved - sold, refundRare: amount(refund), grossRare: amount(100 * sold),
+        lockedRare: amount(80 * sold), freeRare: amount(5 * sold), feeRare: amount(5 * sold), artistRare: amount(10 * sold),
+      });
+      expect(result.tiers.flatMap(t => t.allocated).reduce((sum,n) => sum + n)).toBe(sold);
+      const locked = result.tiers.reduce((sum,t) => sum + BigInt(t.buybackRare) * BigInt(t.allocated.reduce((a,b) => a+b)), 0n);
+      expect(locked).toBe(BigInt(result.lockedRare));
+      expect(() => verifyPlan({ ...result, lockedRare: '1' }, result)).toThrow();
+    });
+
+  it('handles sellout pricing and partial issuance in artist order', () => {
+    const partial = planPacks({ ...primary, reserved: 101 });
+    expect(partial.tiers[0]?.allocated).toEqual([27,27,26]);
+    expect(partial.tiers[2]?.allocated).toEqual([1,1,1,1,0]);
+    const full = planPacks({ ...primary, clearingPriceRare: amount(500), depositedRare: amount(350000) });
+    expect(full.tiers.map(t => t.buybackRare)).toEqual([275,500,1375,5000].map(amount));
+    expect(full.refundRare).toBe('0');
+  });
+
+  it.each([
+    { depositedRare: '1' }, { reserved: 701 }, { reserved: 101, clearingPriceRare: amount(200) },
+    { tierCounts: [1,1,5,1] }, { tierCounts: [60,1,1,3] }, { floorPriceRare: String(2n ** 96n * 100n) },
+    { floorPriceRare: '110' }, { floorPriceRare: '000' }, { clearingPriceRare: amount(501) },
+  ])('rejects invalid terms %o', fields => {
+    expect(() => planPacks({ ...primary, ...fields })).toThrow();
+  });
+
+  it('checks unique metadata, byte limits and ABI-compatible artist order', () => {
+    const drop = { contract, name: 'Works', symbol: 'WRK', uris: [['a'],['b'],['c'],['d','e']], floorPrice: 100n, startsAt: 0n } as const;
+    expect(encodeFunctionData({ abi: packsAbi, functionName: 'createDrop', args: planDrop(drop) })).toMatch(/^0x/);
+    expect(() => planDrop({ ...drop, uris: [['a'],['b'],['c'],['d','b']] })).toThrow(/unique/);
+    expect(() => planDrop({ ...drop, uris: [['é'.repeat(81)],['b'],['c'],['d']] })).toThrow(/160/);
+  });
+});
+
+const order = {
+  payer, recipient, route: '0', dropId: '1', quantity: '2', input: rare, amountIn: amount(200), maxRare: amount(200),
+  maximum: '0', quoteSignature: '0x' + '11'.repeat(65), minOut: amount(200), nonce: '17', terms: zeroHash, deadline: String(now + 240n),
+} as const;
+const quote = {
+  order, contract, chainId: 11155111, unitPriceRare: amount(100), blockNumber: '999', windowSeconds: 900,
+  priceImpactBps: 0, expectedOut: amount(200), change: '0', refundTerms: 'Refunds in RARE.',
+  odds: [80,15,4,1].map((copies,tier) => ({
+    copies: String(copies), total: '100', tier, dropId: '1',
+    original: amount([55,100,275,1000][tier]!), offer: amount([55,100,275,1000][tier]!),
+  })),
+};
+const request = quoteRequest({ contract, payer, recipient, route: 0, dropId: '1', quantity: '2', input: 'RARE' });
+
+describe('Packs checkout', () => {
+  it('resumes the same opening after an interrupted wait without another purchase', async () => {
+    const { waitForAllocation } = await import('../src/sdk/packs-wait-shell.js');
+    const read = async () => ({ status: 1, id: 77n });
+    await expect(waitForAllocation(read, 10)).rejects.toThrow(/Resume/);
+    await expect(waitForAllocation(async () => ({ status: 2, id: 77n }), 100)).resolves.toEqual({ status: 2, id: 77n });
+    await expect(waitForAllocation(async () => ({ status: 0 }), 100)).rejects.toThrow(/Unknown/);
+  });
+
+  it('uses the registered Sepolia vault and rejects unsupported chains', () => {
+    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0xef7d008493dfecf54c32aa2c7b670d082b1a4367');
+    expect(() => getPacksAddress('mainnet')).toThrow(/not configured/);
+  });
+
+  it('credits the same RARE across inputs and attaches only native input as value', () => {
+    for (const [input, token, amountIn] of [['ETH', zeroAddress, '500000000000'], ['USDC', usdc, '1000000'], ['RARE', rare, amount(200)]] as const) {
+      const direct = input === 'RARE';
+      const preview = verifyQuote(contract, {
+        ...quote, order: { ...order, input: token, amountIn },
+        expectedOut: amount(direct ? 200 : 201), change: amount(direct ? 0 : 1),
+      }, now, { ...request, input, amountIn });
+      const { typedData, value } = buildOrder(contract, preview.order, now);
+      expect(typedData.message.maxRare).toBe(200n * units);
+      expect(value).toBe(input === 'ETH' ? BigInt(amountIn) : 0n);
+      expect(encodeFunctionData({ abi: packsAbi, functionName: 'buy', args: [typedData.message, '0x', '0x'] })).toMatch(/^0x/);
+    }
+  });
+
+  it('distinguishes global and collection draws and rejects a changed cap or odds', () => {
+    const odds = [
+      { dropId: '1', tier: 0, copies: '3', total: '4', original: '55', offer: '55' },
+      { dropId: '2', tier: 3, copies: '1', total: '4', original: '2000', offer: '700' },
+    ];
+    const global = {
+      ...quote, odds, unitPriceRare: '677', expectedOut: '677',
+      order: { ...order, route: '2', dropId: '0', quantity: '1', amountIn: '677', minOut: '677', maxRare: '677', maximum: '700', terms: snapshotTerms(900, odds) },
+    };
+    expect(verifyQuote(contract, global, now).odds).toEqual(odds);
+    expect(() => verifyQuote(contract, { ...global, order: { ...global.order, route: '1', dropId: '1' } }, now)).toThrow();
+    expect(() => verifyQuote(contract, { ...global, odds: odds.map(r => ({ ...r, offer: '50' })) }, now)).toThrow();
+    expect(() => verifyQuote(contract, { ...global, odds: odds.slice(1) }, now)).toThrow();
+  });
+
+  it('binds the digest to the deployment, recipient, order and Sepolia domain', () => {
+    const { typedData } = buildOrder(contract, order, now);
+    expect(typedData.domain).toEqual({ name: 'SuperRare Packs', version: '2', chainId: 11155111, verifyingContract: contract });
+    const digest = hashTypedData(typedData);
+    expect(hashTypedData(buildOrder(payer, order, now).typedData)).not.toBe(digest);
+    for (const patch of [{ recipient: payer }, { nonce: '18' }, { deadline: String(now + 5n) }, { dropId: '2' }]) {
+      expect(hashTypedData(buildOrder(contract, { ...order, ...patch }, now).typedData)).not.toBe(digest);
+    }
+  });
+
+  it.each([
+    { dropId: '2' }, { route: '2' }, { payer: recipient }, { recipient: payer }, { input: usdc }, { input: contract },
+    { deadline: String(now) }, { deadline: String(now + 301n) }, { quantity: '0' }, { quantity: '3' }, { nonce: '-1' },
+    { amountIn: '0' }, { minOut: '1' }, { input: zeroAddress, amountIn: String(maxUint128 + 1n) },
+    { terms: '0xab' }, { recipient: zeroAddress }, { recipient: contract },
+  ])('rejects a malformed or substituted order %o', fields => {
+    expect(() => verifyQuote(contract, { ...quote, order: { ...order, ...fields } }, now, request)).toThrow();
+  });
+
+  it.each([{ chainId: 1 }, { contract: payer }, { change: '1' }, { unitPriceRare: '1' }, { odds: [] }])(
+    'rejects a substituted quote %o', fields => {
+      expect(() => verifyQuote(contract, { ...quote, ...fields }, now, request)).toThrow();
+    });
+});

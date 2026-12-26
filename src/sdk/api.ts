@@ -1,3 +1,4 @@
+import { createPacksApi } from './packs-api.js';
 import { createPublicMessagingClient } from './public-messaging-client.js';
 import type { PublicMessagingClient } from './types/messaging.js';
 import { dropListQuery, normalizeDropId, parseDrop, type DropAnnouncement, type DropListOptions } from './drops-core.js';
@@ -41,6 +42,7 @@ export type RareApiOptions = {
 };
 
 export type RareApi = {
+  packs: ReturnType<typeof createPacksApi>;
   messaging: PublicMessagingClient;
   getDrops: (options: DropListOptions) => Promise<SearchPageResponse<DropAnnouncement>>;
   getDrop: (dropId: string) => Promise<DropAnnouncement>;
@@ -141,6 +143,7 @@ export function createRareApi(options: RareApiOptions = {}): RareApi {
     return data.data;
   };
   return {
+    packs: createPacksApi(client),
     messaging: createPublicMessagingClient(client),
     async getDrops(options) { const { data } = await client.GET('/v1/drops', { params: { query: dropListQuery(options) } }); return parsePostPage(data, parseDrop); },
     async getDrop(dropId) { const id = normalizeDropId(dropId); const { data } = await client.GET('/v1/drops/{dropId}', { params: { path: { dropId: id } } }); return parsePostData(data, parseDrop); },
