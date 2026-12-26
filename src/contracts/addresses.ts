@@ -93,7 +93,7 @@ export const contractAddresses: Partial<Record<SupportedChain, ContractAddresses
     liquidFactory: getAddress('0xb1777091C953fa2aC1fD67f2b3e2f61343F5Ce5e'),
     swapRouter: getAddress('0x429c3Ee66E7f6CDA12C5BadE4104aF3277aA2305'),
     v4Quoter: getAddress('0x61B3f2011A92d183C7dbaDBdA940a7555Ccf9227'),
-    packs: getAddress('0xcbfc8deec3a775eb6c498a2f3a02050cc4f688e1'),
+    packs: getAddress('0xef7d008493dfecf54c32aa2c7b670d082b1a4367'),
     cart: getAddress('0xACfF2622f53f360274df3014DC135EfDC058786B'),
     subdomainRegistrar: getAddress('0x72727a1183C1a0F96f7b0f3A56F47398158A1A88'),
     cartLens: getAddress('0xD9f2ED84317D517fc8e393227D76c63227e3f823'),

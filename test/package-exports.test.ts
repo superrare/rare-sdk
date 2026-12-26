@@ -93,7 +93,7 @@ describe('package exports', () => {
     });
     const rare = root.createRareClient({ publicClient });
     expect(rare.packs.relay).toBeTypeOf('function');
-    expect(rare.packs.reveal).toBeTypeOf('function');
+    expect(rare.packs.waitForReveal).toBeTypeOf('function');
     expect(rare.packs.createDrop).toBeTypeOf('function');
   });
 

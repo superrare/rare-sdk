@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { encodeFunctionData, hashTypedData, maxUint128, zeroAddress, zeroHash } from 'viem';
 import { getPacksAddress, packsAbi } from '../src/sdk/contracts.js';
-import { buildOrder, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
+import { snapshotTerms, buildOrder, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
 
 const contract = '0x1000000000000000000000000000000000000000';
 const payer = '0x2000000000000000000000000000000000000000';
@@ -52,7 +52,7 @@ describe('Packs settlement in RARE', () => {
 
 const order = {
   payer, recipient, route: '0', dropId: '1', quantity: '2', input: rare, amountIn: amount(200), maxRare: amount(200),
-  minOut: amount(200), nonce: '17', terms: zeroHash, deadline: String(now + 240n),
+  maximum: '0', quoteSignature: '0x' + '11'.repeat(65), minOut: amount(200), nonce: '17', terms: zeroHash, deadline: String(now + 240n),
 } as const;
 const quote = {
   order, contract, chainId: 11155111, unitPriceRare: amount(100), blockNumber: '999', windowSeconds: 900,
@@ -74,7 +74,7 @@ describe('Packs checkout', () => {
   });
 
   it('uses the registered Sepolia vault and rejects unsupported chains', () => {
-    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0xcbfc8deec3a775eb6c498a2f3a02050cc4f688e1');
+    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0xef7d008493dfecf54c32aa2c7b670d082b1a4367');
     expect(() => getPacksAddress('mainnet')).toThrow(/not configured/);
   });
 
@@ -88,7 +88,7 @@ describe('Packs checkout', () => {
       const { typedData, value } = buildOrder(contract, preview.order, now);
       expect(typedData.message.maxRare).toBe(200n * units);
       expect(value).toBe(input === 'ETH' ? BigInt(amountIn) : 0n);
-      expect(encodeFunctionData({ abi: packsAbi, functionName: 'buy', args: [typedData.message, '0x'] })).toMatch(/^0x/);
+      expect(encodeFunctionData({ abi: packsAbi, functionName: 'buy', args: [typedData.message, '0x', '0x'] })).toMatch(/^0x/);
     }
   });
 
@@ -99,7 +99,7 @@ describe('Packs checkout', () => {
     ];
     const global = {
       ...quote, odds, unitPriceRare: '677', expectedOut: '677',
-      order: { ...order, route: '2', dropId: '0', quantity: '1', amountIn: '677', minOut: '677', maxRare: '677' },
+      order: { ...order, route: '2', dropId: '0', quantity: '1', amountIn: '677', minOut: '677', maxRare: '677', maximum: '700', terms: snapshotTerms(900, odds) },
     };
     expect(verifyQuote(contract, global, now).odds).toEqual(odds);
     expect(() => verifyQuote(contract, { ...global, order: { ...global.order, route: '1', dropId: '1' } }, now)).toThrow();

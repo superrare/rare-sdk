@@ -103,7 +103,7 @@ refunds before distributions.
 ```ts
 const claimed = await packs.claim({ contract, reservationId: purchase.id });
 if (claimed.quantity > 0n) {
-  const { openingId, drawBlock } = await packs.openPack({ contract, dropId });
+  const { openingId } = await packs.openPack({ contract, dropId });
   // Persist openingId before waiting. The worker sponsors the draw.
   const result = await packs.waitForReveal({ contract, openingId });
 }
@@ -112,17 +112,19 @@ if (claimed.quantity > 0n) {
 For repacks, use `purchase.id` as the opening ID. No second wallet prompt
 is needed. A timeout stops polling only. On reload, call `waitForReveal` with
 the same ID and check the returned status before showing actions. The wait
-can be aborted with a signal. Direct recovery via `reveal` is available for
-the next eligible ID after its draw block. Block producers may influence
-the entropy. This pilot is for test assets only.
+can be aborted with a signal.
 
-All paid primary entitlements can queue before a single reveal. Their full
-fixed schedule is protected at settlement. New repacks individually lock
-their highest quoted offer. `pendingRepack` returns the first queued ID,
-`repackCount` gives the number pending, and `waveBlock` is the admission cutoff.
-Use `available` for conservative remaining capacity. Odds use the frozen stock
-snapshot. Global orders resolve before collection orders, FIFO per route.
-The vault rejects stale quotes before accepting payment.
+SuperRare runs the quote signer and the allocator. It can bias price, selection
+or timing. An outage delays pending reveals. Only the operator can resume
+the same assignment. Wallet preflight checks the quote signature separately
+from any payer signature. Quote odds describe the inventory snapshot.
+New returns and competing orders may change the eligible pool before
+assignment. The accepted charge and payout rule stay fixed. A repack pays
+the lesser of the original offer and order.maximum.
+
+Primary entitlements are fully covered at settlement and can all open together.
+Each paid repack locks its own maximum. Check repackCount, pendingLocal and
+available for live capacity. Payments can overlap allocations and decisions.
 
 Only the recipient may `keep` or `sellBack` with that opening ID. The latter
 credits the displayed RARE once and returns the copy to inventory. After
@@ -135,11 +137,10 @@ Check every returned event before taking a batch of offers.
 
 ## Inventory and reconciliation
 
-Call `works` and `repackQuote` with `{ contract, dropId }` (zero for global).
-Reason codes are 0 available, 1 empty, 2 at capacity or drawing, 3 insufficient coverage and
-4 no offer above price. The worker activates staged returns when the queue drains. Manual recovery uses `activate` with the original drop and token IDs. A purchase
-reserves its maximum offer at commitment. Future sales reprice. Credit goes
-to the registered artist of the actual drawn work.
+Read works per drop to see original anchors and physical copies. Use
+available with dropId zero for total unreserved inventory. A returned copy
+immediately re-enters both routes. Call quote for signed, short-lived pricing.
+The original artist earns on each draw of their work.
 
 At a common block, absent unsolicited transfers, the vault's RARE balance
 equals `freeCash + escrow + refunds + totalCredits + locked + pendingArtist`.

@@ -357,7 +357,7 @@ async function handleRequest(
       priceImpactBps: 0, windowSeconds: 900, refundTerms: 'RARE only.', change: '1',
       order: {
         payer: owner, recipient: owner, input: '0x0000000000000000000000000000000000000000',
-        amountIn: '100000', maxRare: '100', minOut: '100', terms: '0x' + '11'.repeat(32), nonce: '0',
+        amountIn: '100000', maxRare: '100', maximum: '0', quoteSignature: '0x' + '11'.repeat(65), minOut: '100', terms: '0x' + '11'.repeat(32), nonce: '0',
         quantity: '1', route: '0', dropId: '1', deadline: String(Math.floor(Date.now() / 1000) + 240),
       },
       odds: ['80','15','4','1'].map((copies, tier) => {

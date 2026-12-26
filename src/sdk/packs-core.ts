@@ -1,4 +1,4 @@
-import { getAddress, isAddress, isAddressEqual, maxUint64, maxUint128, maxUint256, zeroAddress, type Address, type Hex } from 'viem';
+import { keccak256, stringToHex, getAddress, isAddress, isAddressEqual, maxUint64, maxUint128, maxUint256, zeroAddress, type Address, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
 import { z } from 'zod';
 import { resolveCurrency } from '../contracts/addresses.js';
@@ -114,7 +114,8 @@ export function quoteRequest(value: unknown) {
 
 const orderSchema = z.object({
   payer: nonzero, recipient: nonzero, route: z.enum(['0','1','2']), dropId: uint, quantity: positive,
-  input: address, amountIn: positive, minOut: positive, maxRare: positive, terms: hash, nonce: uint, deadline: positive,
+  input: address, amountIn: positive, minOut: positive, maxRare: positive, maximum: uint,
+  quoteSignature: z.string().regex(/^0x[0-9a-fA-F]{130}$/).transform(v => v as Hex), terms: hash, nonce: uint, deadline: positive,
 });
 const quoteSchema = z.object({
   contract: nonzero, chainId: z.literal(sepolia.id), order: orderSchema, blockNumber: uint, unitPriceRare: positive,
@@ -129,6 +130,7 @@ export function buildOrder(contract: Address, value: unknown, now: bigint) {
   const { payer, recipient, input, terms } = order;
   if (isAddressEqual(packAddress(contract), recipient)) throw new Error('Vault cannot receive a pack.');
   checkRoute(Number(order.route), order.dropId, order.quantity, order.maxRare);
+  if ((order.route === '0') !== (order.maximum === '0')) throw new Error('Invalid maximum liability.');
   if (![rare, usdc, zeroAddress].some(token => isAddressEqual(input, token)) ||
       BigInt(order.minOut) < BigInt(order.maxRare) ||
       (!isAddressEqual(input, rare) && (BigInt(order.amountIn) > maxUint128 || BigInt(order.minOut) > maxUint128)) ||
@@ -140,7 +142,7 @@ export function buildOrder(contract: Address, value: unknown, now: bigint) {
   }
   const message = {
     payer, recipient, route: BigInt(order.route), dropId: BigInt(order.dropId), quantity: BigInt(order.quantity), input,
-    amountIn: BigInt(order.amountIn), minOut: BigInt(order.minOut), maxRare: BigInt(order.maxRare), terms,
+    amountIn: BigInt(order.amountIn), minOut: BigInt(order.minOut), maxRare: BigInt(order.maxRare), maximum: BigInt(order.maximum), terms,
     nonce: BigInt(order.nonce), deadline: BigInt(order.deadline),
   };
   const typedData = {
@@ -150,12 +152,18 @@ export function buildOrder(contract: Address, value: unknown, now: bigint) {
       { name: 'payer', type: 'address' }, { name: 'recipient', type: 'address' },
       { name: 'route', type: 'uint256' }, { name: 'dropId', type: 'uint256' }, { name: 'quantity', type: 'uint256' },
       { name: 'input', type: 'address' }, { name: 'amountIn', type: 'uint256' }, { name: 'minOut', type: 'uint256' },
-      { name: 'maxRare', type: 'uint256' }, { name: 'terms', type: 'bytes32' }, { name: 'nonce', type: 'uint256' },
+      { name: 'maxRare', type: 'uint256' }, { name: 'maximum', type: 'uint256' }, { name: 'terms', type: 'bytes32' }, { name: 'nonce', type: 'uint256' },
       { name: 'deadline', type: 'uint256' },
     ] },
     message,
   } as const;
   return { order, typedData, value: isAddressEqual(input, zeroAddress) ? message.amountIn : 0n };
+}
+
+export function snapshotTerms(windowSeconds: number, odds: PackQuote['odds']) {
+  return keccak256(stringToHex(JSON.stringify([windowSeconds,
+    odds.map(r => [r.dropId, r.tier, r.copies, r.total, r.original, r.offer]),
+  ])));
 }
 
 export function verifyQuote(contract: Address, value: unknown, now: bigint, request?: PackQuoteParams): PackQuote {
@@ -179,9 +187,8 @@ export function verifyQuote(contract: Address, value: unknown, now: bigint, requ
         BigInt(row.offer) !== BigInt(quote.unitPriceRare) * percent / 100n;
     })) throw new Error('Invalid auction odds or indicative offers.');
   } else {
-    const weighted = odds.reduce((sum, row) => sum + BigInt(row.original) * BigInt(row.copies), 0n);
     const highest = odds.reduce((max, row) => max > BigInt(row.offer) ? max : BigInt(row.offer), 0n);
-    if (highest <= sale || (weighted * 5n + copies * 4n - 1n) / (copies * 4n) !== sale ||
+    if (highest <= sale || highest !== message.maximum || snapshotTerms(quote.windowSeconds, odds) !== message.terms ||
         odds.some(row => BigInt(row.offer) !== (BigInt(row.original) < highest ? BigInt(row.original) : highest))) {
       throw new Error('Invalid repack price or capped offers.');
     }

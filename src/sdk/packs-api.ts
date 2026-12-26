@@ -30,9 +30,5 @@ export function createPacksApi(client: ApiClient) {
       const { data } = await client.POST('/v1/packs/relay', { body: { order, signature } });
       return transactionHash(data?.data.hash);
     },
-    async reveal(openingId: bigint) {
-      const { data } = await client.POST('/v1/packs/reveal', { body: { openingId: String(openingId) } });
-      return transactionHash(data?.data.hash);
-    },
   };
 }

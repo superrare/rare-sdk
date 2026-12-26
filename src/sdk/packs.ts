@@ -1,4 +1,4 @@
-import { erc20Abi, hashTypedData, isAddressEqual, parseEventLogs, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
+import { erc20Abi, recoverAddress, hashTypedData, isAddressEqual, parseEventLogs, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
 import { packsAbi as abi } from '../contracts/abis/packs.js';
 import { waitForAllocation } from './packs-wait-shell.js';
@@ -99,11 +99,16 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     const { message } = plan.typedData;
     const signer = await wallet();
     if (!isAddressEqual(message.payer, signer.accountAddress)) throw new Error('Packs order payer must be the selected wallet.');
-    const [nonce, digest, token] = await Promise.all([
+    const [nonce, digest, token, operator, hash] = await Promise.all([
       rpc.readContract({ ...vault, functionName: 'nonces', args: [message.payer] }),
       rpc.readContract({ ...vault, functionName: 'orderDigest', args: [message] }),
       rpc.readContract({ ...vault, functionName: 'rare' }),
+      rpc.readContract({ ...vault, functionName: 'operator' }),
+      rpc.readContract({ ...vault, functionName: 'quoteDigest', args: [message] }),
     ]);
+    if (!isAddressEqual(await recoverAddress({ hash, signature: plan.order.quoteSignature }), operator)) {
+      throw new Error('Invalid operator quote.');
+    }
     if (nonce !== message.nonce || hashTypedData(plan.typedData) !== digest || !isAddressEqual(token, rare)) {
       throw new Error('Packs order nonce, digest or vault currency mismatch.');
     }
@@ -122,8 +127,8 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
           message.quantity + d.reserved > d.maxSupply || message.maxRare < price * message.quantity ||
           message.maxRare > 5n * d.floorPrice * message.quantity) throw new Error('Invalid or stale auction terms.');
     } else {
-      const q = await rpc.readContract({ ...vault, functionName: 'quote', args: [message.dropId] });
-      if (q.reason || q.terms !== message.terms || q.price !== message.maxRare) throw new Error('Stale or paused repack.');
+      const available = await rpc.readContract({ ...vault, functionName: 'available', args: [message.dropId] });
+      if (!available) throw new Error('No available repack.');
     }
     return { ...plan, signer, vault };
   }
@@ -133,9 +138,9 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     const { order, typedData, value, signer, vault } = await preflight(params, !relay);
     const { message } = typedData;
     const submit = async () => {
-      if (!relay) return send(contract, { functionName: 'buy', args: [message, '0x'], value });
+      if (!relay) return send(contract, { functionName: 'buy', args: [message, order.quoteSignature, '0x'], value });
       const { account, walletClient } = signer;
-      await rpc.simulateContract({ ...vault, functionName: 'buy', args: [message, '0x'], value, account, chain: sepolia });
+      await rpc.simulateContract({ ...vault, functionName: 'buy', args: [message, order.quoteSignature, '0x'], value, account, chain: sepolia });
       const signature = await walletClient.signTypedData({ ...typedData, account });
       if (!await verifyTypedData({ ...typedData, signature, address: message.payer })) throw new Error('Invalid order signature.');
       return confirmed(contract, await api.relay(order, signature), 'relay');
@@ -162,16 +167,6 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     approveFunds: ({ contract, amount }) => approve(contract, rare, packUint(amount, 'amount')),
     buy: params => purchase(params, false),
     relay: params => purchase(params, true),
-    async revealViaApi({ contract, openingId }) {
-      const vault = target(contract);
-      const args = [opening(openingId)] as const;
-      if (await rpc.getChainId() !== sepolia.id) throw new Error('Packs requires Sepolia.');
-      await rpc.simulateContract({ ...vault, functionName: 'reveal', args });
-      const tx = await confirmed(contract, await api.reveal(openingId), 'reveal');
-      const result = parsePackEvent(abi, contract, tx, ['Revealed']);
-      if (result.openingId !== openingId) throw new Error(`Unexpected reveal in ${tx.txHash}.`);
-      return result;
-    },
     createDrop: params => write(params.contract, { functionName: 'createDrop', args: planDrop(params) }, 'DropCreated'),
     settle: ({ contract, dropId }) => write(contract, { functionName: 'settle', args: [drop(dropId)] }, 'Settled'),
     claim: ({ contract, reservationId }) => write(contract, { functionName: 'claim', args: [reservation(reservationId)] }, 'Claimed'),
@@ -179,24 +174,11 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     openBatch: ({ contract, dropId, quantity }) => write(contract, {
       functionName: 'openBatch', args: [drop(dropId), batch(quantity)],
     }, 'OpenRequested'),
-    reveal: ({ contract, openingId }) => write(contract, { functionName: 'reveal', args: [opening(openingId)] }, 'Revealed'),
     keep: ({ contract, openingId }) => write(contract, { functionName: 'keep', args: [opening(openingId)] }, 'Kept'),
     expire: ({ contract, openingId }) => write(contract, { functionName: 'expire', args: [opening(openingId)] }, 'Expired'),
     sellBack: ({ contract, openingId }) => write(contract, { functionName: 'sellBack', args: [opening(openingId)] }, 'SoldBack'),
     withdraw: ({ contract }) => write(contract, { functionName: 'withdraw', args: [] }, 'Withdrawn'),
     fund: ({ contract, amount }) => write(contract, { functionName: 'fund', args: [packUint(amount, 'amount')] }, 'Funded'),
-    activate: ({ contract, dropId, tokenId }) => write(contract, {
-      functionName: 'activate', args: [drop(dropId), packUint(tokenId, 'tokenId')],
-    }, 'Activated'),
-    async revealBatch({ contract, openingId, quantity }) {
-      const tx = await send(contract, { functionName: 'revealBatch', args: [opening(openingId), batch(quantity)] });
-      const logs = tx.receipt.logs.filter(log => isAddressEqual(log.address, contract));
-      const events = parseEventLogs({ abi, logs, eventName: 'Revealed' }).map(log => log.args);
-      if (BigInt(events.length) !== quantity || events.some((e, i) => e.openingId !== openingId + BigInt(i))) {
-        throw new Error(`Unexpected Revealed events in ${tx.txHash}.`);
-      }
-      return { ...tx, events };
-    },
     async sellBackBatch({ contract, openingId, quantity }) {
       const tx = await send(contract, { functionName: 'sellBackBatch', args: [opening(openingId), batch(quantity)] });
       const logs = tx.receipt.logs.filter(log => isAddressEqual(log.address, contract));
@@ -212,13 +194,14 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     getReservation: ({ contract, reservationId }) => rpc.readContract({
       ...target(contract), functionName: 'getReservation', args: [reservation(reservationId)],
     }),
+    operator: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'operator' }),
+    openingCount: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'openingCount' }),
+    pendingLocal: ({ contract, dropId }) => rpc.readContract({
+      ...target(contract), functionName: 'pendingLocal', args: [drop(dropId)],
+    }),
     repackCount: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'repackCount' }),
-    waveBlock: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'waveBlock' }),
     available: ({ contract, dropId }) => rpc.readContract({
       ...target(contract), functionName: 'available', args: [pool(dropId)],
-    }),
-    nextPending: ({ contract, openingId }) => rpc.readContract({
-      ...target(contract), functionName: 'nextPending', args: [opening(openingId)],
     }),
     async waitForReveal({ contract, openingId, timeoutMs = 180000, signal }) {
       const address = target(contract);
@@ -232,9 +215,6 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     }),
     works: ({ contract, dropId }) => rpc.readContract({
       ...target(contract), functionName: 'works', args: [pool(dropId)],
-    }),
-    repackQuote: ({ contract, dropId }) => rpc.readContract({
-      ...target(contract), functionName: 'quote', args: [pool(dropId)],
     }),
     currentPrice: ({ contract, dropId }) => rpc.readContract({
       ...target(contract), functionName: 'currentPrice', args: [drop(dropId)],
@@ -254,7 +234,6 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     pendingPrimary: ({ contract, dropId }) => rpc.readContract({
       ...target(contract), functionName: 'pendingPrimary', args: [drop(dropId)],
     }),
-    pendingRepack: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'pendingRepack' }),
     dropCount: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'dropCount' }),
     duration: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'duration' }),
     offerDuration: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'offerDuration' }),
