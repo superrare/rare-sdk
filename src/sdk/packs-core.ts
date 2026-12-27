@@ -160,7 +160,7 @@ export function buildOrder(contract: Address, value: unknown, now: bigint) {
   return { order, typedData, value: isAddressEqual(input, zeroAddress) ? message.amountIn : 0n };
 }
 
-export function snapshotTerms(windowSeconds: number, odds: PackQuote['odds']) {
+export function offerTerms(windowSeconds: number, odds: PackQuote['odds']) {
   return keccak256(stringToHex(JSON.stringify([windowSeconds,
     odds.map(r => [r.dropId, r.tier, r.copies, r.total, r.original, r.offer]),
   ])));
@@ -188,7 +188,7 @@ export function verifyQuote(contract: Address, value: unknown, now: bigint, requ
     })) throw new Error('Invalid auction odds or indicative offers.');
   } else {
     const highest = odds.reduce((max, row) => max > BigInt(row.offer) ? max : BigInt(row.offer), 0n);
-    if (highest <= sale || highest !== message.maximum || snapshotTerms(quote.windowSeconds, odds) !== message.terms ||
+    if (highest <= sale || highest !== message.maximum || offerTerms(quote.windowSeconds, odds) !== message.terms ||
         odds.some(row => BigInt(row.offer) !== (BigInt(row.original) < highest ? BigInt(row.original) : highest))) {
       throw new Error('Invalid repack price or capped offers.');
     }
@@ -232,4 +232,24 @@ export function parsePackEvent<A extends Abi, E extends ContractEventName<A>>(
   if (!event) throw new Error(`Missing ${events.join(' or ')} from ${address} in transaction ${transaction.txHash}.`);
   // viem filters the log by event name at runtime but loses the generic name in its array overload.
   return { ...transaction, ...event.args } as PackReceipt<A, E>;
+}
+
+const marketSchema = quoteSchema.pick({ contract: true, unitPriceRare: true, odds: true }).extend({ revision: uint });
+const progressInput = z.object({ openingId: positive, payment: hash.optional() });
+const progressSchema = z.union([
+  z.strictObject({ openingId: positive, state: z.enum(['confirming', 'allocating', 'settling']) }),
+  z.strictObject({ openingId: positive, state: z.literal('confirmed'), commitment: hash, settlement: hash,
+    dropId: positive, tokenId: positive, collector: nonzero, offer: uint, price: uint, expiresAt: positive, status: z.int().min(2).max(5) }),
+]);
+
+export function parseProgress(value: unknown) {
+  return progressSchema.parse(value);
+}
+
+export function parseProgressInput(value: unknown) {
+  return progressInput.parse(value);
+}
+
+export function parseMarket(value: unknown) {
+  return marketSchema.parse(value);
 }

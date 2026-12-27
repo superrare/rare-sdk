@@ -11,8 +11,7 @@ export async function waitForAllocation<T extends { status: number }>(
     signal.throwIfAborted();
     const opening = await read();
     signal.throwIfAborted();
-    if (opening.status === 0) throw new Error('Unknown opening.');
-    if (opening.status !== 1) return opening;
+    if (opening.status >= 2) return opening;
     await new Promise<void>((resolve, reject) => {
       const abort = () => {
         clearTimeout(poll);

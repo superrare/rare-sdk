@@ -104,7 +104,7 @@ refunds before distributions.
 const claimed = await packs.claim({ contract, reservationId: purchase.id });
 if (claimed.quantity > 0n) {
   const { openingId } = await packs.openPack({ contract, dropId });
-  // Persist openingId before waiting. The worker sponsors the draw.
+  // Persist openingId before waiting. Pipelines sponsors settlement.
   const result = await packs.waitForReveal({ contract, openingId });
 }
 ```
@@ -117,7 +117,7 @@ can be aborted with a signal.
 SuperRare runs the quote signer and the allocator. It can bias price, selection
 or timing. An outage delays pending reveals. Only the operator can resume
 the same assignment. Wallet preflight checks the quote signature separately
-from any payer signature. Quote odds describe the inventory snapshot.
+from any payer signature. Odds reflect live inventory and may change before allocation.
 New returns and competing orders may change the eligible pool before
 assignment. The accepted charge and payout rule stay fixed. A repack pays
 the lesser of the original offer and order.maximum.
@@ -137,9 +137,18 @@ Check every returned event before taking a batch of offers.
 
 ## Inventory and reconciliation
 
-Read works per drop to see original anchors and physical copies. Use
-available with dropId zero for total unreserved inventory. A returned copy
-immediately re-enters both routes. Call quote for signed, short-lived pricing.
+Call `packs.market({ contract, dropId: '0' })` for current global odds and price
+or pass the collection ID. Both routes remove a pick at assignment and add
+it back on a confirmed sellback. On-chain works are physical balances.
+Use `quote` for signed pricing. Refresh the market while the page is open.
+
+Persist the purchase or opening hash and call
+`packs.progress({ contract, openingId: String(openingId), payment: txHash })`.
+Only a `confirmed` result carries the artwork and decision fields. Earlier
+states are `confirming`, `allocating` and `settling`. Public transaction data
+can disclose a pick earlier. Both API reveal and the direct RPC read
+(`getOpening` or `waitForReveal`) require inclusion plus one successor.
+The direct fallback works independently of indexing.
 The original artist earns on each draw of their work.
 
 At a common block, absent unsolicited transfers, the vault's RARE balance

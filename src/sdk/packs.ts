@@ -206,11 +206,13 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     async waitForReveal({ contract, openingId, timeoutMs = 180000, signal }) {
       const address = target(contract);
       const id = opening(openingId);
-      return waitForAllocation(() => rpc.readContract({
+      return waitForAllocation(async () => rpc.readContract({
+        blockNumber: await rpc.getBlockNumber({ cacheTime: 0 }) - 1n,
         ...address, functionName: 'getOpening', args: [id],
       }), timeoutMs, signal);
     },
-    getOpening: ({ contract, openingId }) => rpc.readContract({
+    getOpening: async ({ contract, openingId }) => rpc.readContract({
+      blockNumber: await rpc.getBlockNumber({ cacheTime: 0 }) - 1n,
       ...target(contract), functionName: 'getOpening', args: [opening(openingId)],
     }),
     works: ({ contract, dropId }) => rpc.readContract({

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { encodeFunctionData, hashTypedData, maxUint128, zeroAddress, zeroHash } from 'viem';
 import { getPacksAddress, packsAbi } from '../src/sdk/contracts.js';
-import { snapshotTerms, buildOrder, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
+import { offerTerms, buildOrder, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
 
 const contract = '0x1000000000000000000000000000000000000000';
 const payer = '0x2000000000000000000000000000000000000000';
@@ -70,7 +70,7 @@ describe('Packs checkout', () => {
     const read = async () => ({ status: 1, id: 77n });
     await expect(waitForAllocation(read, 10)).rejects.toThrow(/Resume/);
     await expect(waitForAllocation(async () => ({ status: 2, id: 77n }), 100)).resolves.toEqual({ status: 2, id: 77n });
-    await expect(waitForAllocation(async () => ({ status: 0 }), 100)).rejects.toThrow(/Unknown/);
+    await expect(waitForAllocation(async () => ({ status: 0 }), 10)).rejects.toThrow(/Resume/);
   });
 
   it('uses the registered Sepolia vault and rejects unsupported chains', () => {
@@ -99,7 +99,7 @@ describe('Packs checkout', () => {
     ];
     const global = {
       ...quote, odds, unitPriceRare: '677', expectedOut: '677',
-      order: { ...order, route: '2', dropId: '0', quantity: '1', amountIn: '677', minOut: '677', maxRare: '677', maximum: '700', terms: snapshotTerms(900, odds) },
+      order: { ...order, route: '2', dropId: '0', quantity: '1', amountIn: '677', minOut: '677', maxRare: '677', maximum: '700', terms: offerTerms(900, odds) },
     };
     expect(verifyQuote(contract, global, now).odds).toEqual(odds);
     expect(() => verifyQuote(contract, { ...global, order: { ...global.order, route: '1', dropId: '1' } }, now)).toThrow();
@@ -130,4 +130,12 @@ describe('Packs checkout', () => {
     'rejects a substituted quote %o', fields => {
       expect(() => verifyQuote(contract, { ...quote, ...fields }, now, request)).toThrow();
     });
+});
+
+it('rejects a leaked pick before confirmation', async () => {
+  const { parseProgress } = await import('../src/sdk/packs-core.js');
+  for (const state of ['confirming', 'allocating', 'settling']) {
+    expect(() => parseProgress({ state, openingId: '1', tokenId: '3' })).toThrow();
+    expect(parseProgress({ state, openingId: '1' })).toEqual({ state, openingId: '1' });
+  }
 });
