@@ -1,9 +1,9 @@
 import { erc20Abi, recoverAddress, sliceHex, hexToBigInt, hashTypedData, isAddressEqual, parseEventLogs, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
-import { packsAbi as abi } from '../contracts/abis/packs.js';
+import { packsAbi as abi, packCollectionAbi } from '../contracts/abis/packs.js';
 import { waitForAllocation } from './packs-wait-shell.js';
 import { requireWallet } from './wallet-shell.js';
-import { packAddress, packUint, parsePackEvent, buildOrder, planDrop, rare, usdc } from './packs-core.js';
+import { packAddress, packUint, parsePackEvent, parseClaim, buildOrder, planCollection, planDrop, rare, usdc } from './packs-core.js';
 import { nowSeconds, type createPacksApi } from './packs-api.js';
 import { waitForSuccessfulTransactionReceipt } from './transaction-receipt.js';
 import type { RareClientConfig } from './types/client.js';
@@ -171,13 +171,26 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     approveFunds: ({ contract, amount }) => approve(contract, rare, packUint(amount, 'amount')),
     buy: params => purchase(params, false),
     relay: params => purchase(params, true),
+    async getCollection({ collection }) {
+      const token = { ...target(collection), abi: packCollectionAbi, blockNumber: await rpc.getBlockNumber({ cacheTime: 0 }) };
+      const [owner, state, maxSupply, name, symbol] = await Promise.all([
+        rpc.readContract({ ...token, functionName: 'owner' }),
+        rpc.readContract({ ...token, functionName: 'state' }),
+        rpc.readContract({ ...token, functionName: 'maxSupply' }),
+        rpc.readContract({ ...token, functionName: 'name' }),
+        rpc.readContract({ ...token, functionName: 'symbol' }),
+      ]);
+      return { owner, state, maxSupply, name, symbol };
+    },
+    createCollection: params => write(params.contract, {
+      functionName: 'createCollection', args: planCollection(params),
+    }, 'CollectionCreated'),
     createDrop: params => write(params.contract, { functionName: 'createDrop', args: planDrop(params) }, 'DropCreated'),
     settle: ({ contract, dropId }) => write(contract, { functionName: 'settle', args: [drop(dropId)] }, 'Settled'),
-    claim: ({ contract, reservationId }) => write(contract, { functionName: 'claim', args: [reservation(reservationId)] }, 'Claimed'),
-    openPack: ({ contract, dropId }) => write(contract, { functionName: 'openPack', args: [drop(dropId)] }, 'OpenRequested'),
-    openBatch: ({ contract, dropId, quantity }) => write(contract, {
-      functionName: 'openBatch', args: [drop(dropId), batch(quantity)],
-    }, 'OpenRequested'),
+    async claim({ contract, reservationId }) {
+      const tx = await send(contract, { functionName: 'claim', args: [reservation(reservationId)] });
+      return parseClaim(contract, reservationId, tx);
+    },
     keep: ({ contract, openingId }) => write(contract, { functionName: 'keep', args: [opening(openingId)] }, 'Kept'),
     expire: ({ contract, openingId }) => write(contract, { functionName: 'expire', args: [opening(openingId)] }, 'Expired'),
     sellBack: ({ contract, openingId }) => write(contract, { functionName: 'sellBack', args: [opening(openingId)] }, 'SoldBack'),
@@ -233,9 +246,6 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     }),
     credits: ({ contract, account }) => rpc.readContract({
       ...target(contract), functionName: 'credits', args: [packAddress(account)],
-    }),
-    unopened: ({ contract, dropId, account }) => rpc.readContract({
-      ...target(contract), functionName: 'unopened', args: [drop(dropId), packAddress(account)],
     }),
     pendingPrimary: ({ contract, dropId }) => rpc.readContract({
       ...target(contract), functionName: 'pendingPrimary', args: [drop(dropId)],

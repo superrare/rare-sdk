@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { encodeFunctionData, hashTypedData, maxUint128, zeroAddress, zeroHash } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, hashTypedData, maxUint128, zeroAddress, zeroHash, type TransactionReceipt } from 'viem';
 import { getPacksAddress, packsAbi } from '../src/sdk/contracts.js';
-import { offerTerms, buildOrder, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
+import { offerTerms, buildOrder, parseClaim, planCollection, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
 
 const contract = '0x1000000000000000000000000000000000000000';
 const payer = '0x2000000000000000000000000000000000000000';
@@ -43,10 +43,67 @@ describe('Packs settlement in RARE', () => {
   });
 
   it('checks unique metadata, byte limits and ABI-compatible artist order', () => {
-    const drop = { contract, name: 'Works', symbol: 'WRK', uris: [['a'],['b'],['c'],['d','e']], floorPrice: 100n, startsAt: 0n } as const;
+    const input = { contract, name: 'Works', symbol: 'WRK', uris: [['a'],['b'],['c'],['d','e']] } as const;
+    const args = planCollection(input);
+    expect(args).toEqual(['Works', 'WRK', input.uris]);
+    expect(encodeFunctionData({ abi: packsAbi, functionName: 'createCollection', args })).toMatch(/^0x/);
+    expect(() => planCollection({ ...input, uris: [['a'],['b'],['c'],['d','b']] })).toThrow(/unique/);
+    expect(() => planCollection({ ...input, uris: [['é'.repeat(81)],['b'],['c'],['d']] })).toThrow(/160/);
+    expect(() => planCollection({ ...input, uris: [['a'],['b'],['c'],[]] })).toThrow();
+    expect(() => planCollection({ ...input, uris: [['a'],['b'],['c','d','e','f','g'],['h']] })).toThrow(/capacity/);
+  });
+
+  it('binds the auction to a configured collection, floor and time', () => {
+    const drop = { contract, collection: recipient, floorPrice: 100n, startsAt: 0n } as const;
+    expect(planDrop(drop)).toEqual([recipient, 100n, 0n]);
     expect(encodeFunctionData({ abi: packsAbi, functionName: 'createDrop', args: planDrop(drop) })).toMatch(/^0x/);
-    expect(() => planDrop({ ...drop, uris: [['a'],['b'],['c'],['d','b']] })).toThrow(/unique/);
-    expect(() => planDrop({ ...drop, uris: [['é'.repeat(81)],['b'],['c'],['d']] })).toThrow(/160/);
+    for (const fields of [{ collection: zeroAddress }, { floorPrice: 199n }, { floorPrice: 2n ** 96n }, { startsAt: -1n }]) {
+      expect(() => planDrop({ ...drop, ...fields })).toThrow();
+    }
+  });
+});
+
+describe('Primary claim receipts', () => {
+  const abi = packsAbi;
+  const transaction = (quantity: bigint, ids: bigint[], first = 71n) => {
+    const logs = [
+      {
+        address: contract,
+        topics: encodeEventTopics({ abi, eventName: 'Claimed', args: { reservationId: 7n, payer } }),
+        data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [quantity, 120n]),
+      },
+      ...ids.map(openingId => ({
+        address: contract,
+        topics: encodeEventTopics({ abi, eventName: 'Committed', args: { openingId, digest: zeroHash } }),
+        data: zeroHash,
+      })),
+    ];
+    if (first) logs.push({
+      address: contract,
+      topics: encodeEventTopics({ abi, eventName: 'OpenRequested', args: { openingId: first, collector: recipient } }),
+      data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [0n, 1n, quantity]),
+    });
+    return { txHash: zeroHash, receipt: { logs } as TransactionReceipt };
+  };
+
+  it('returns the first opening ID even for a large gift claim', () => {
+    const ids = Array.from({ length: 600 }, (_, i) => BigInt(i + 71));
+    expect(parseClaim(contract, 7n, transaction(600n, ids))).toMatchObject({
+      reservationId: 7n, payer, openingId: 71n, quantity: 600n, refund: 120n,
+    });
+  });
+
+  it('returns zero for a refund without creating a range', () => {
+    expect(parseClaim(contract, 7n, transaction(0n, [], 0n))).toMatchObject({ openingId: 0n, quantity: 0n, refund: 120n });
+  });
+
+  it('rejects missing, non-contiguous or unrelated openings', () => {
+    expect(() => parseClaim(contract, 7n, transaction(2n, [71n]))).toThrow(/Unexpected claim/);
+    expect(() => parseClaim(contract, 7n, transaction(2n, [71n,73n]))).toThrow(/Unexpected claim/);
+    expect(() => parseClaim(contract, 7n, transaction(1n, [71n], 0n))).toThrow(/Unexpected claim/);
+    expect(() => parseClaim(contract, 8n, transaction(1n, [71n]))).toThrow(/Unexpected claim/);
+    expect(() => parseClaim(contract, 7n, transaction(0n, []))).toThrow(/Unexpected claim/);
+    expect(() => parseClaim(recipient, 7n, transaction(1n, [71n]))).toThrow(/Missing Claimed/);
   });
 });
 
@@ -74,7 +131,7 @@ describe('Packs checkout', () => {
   });
 
   it('uses the registered Sepolia vault and rejects unsupported chains', () => {
-    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0x02300384faca614f56cc4a574699a043a88ff1e5');
+    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0x364bad0b6e1d3976c14a058667fc8374889cd051');
     expect(() => getPacksAddress('mainnet')).toThrow(/not configured/);
   });
 

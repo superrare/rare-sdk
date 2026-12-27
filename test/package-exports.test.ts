@@ -94,7 +94,13 @@ describe('package exports', () => {
     const rare = root.createRareClient({ publicClient });
     expect(rare.packs.relay).toBeTypeOf('function');
     expect(rare.packs.waitForReveal).toBeTypeOf('function');
+    expect(rare.packs.createCollection).toBeTypeOf('function');
+    expect(rare.packs.getCollection).toBeTypeOf('function');
     expect(rare.packs.createDrop).toBeTypeOf('function');
+    expect(rare.packs.claim).toBeTypeOf('function');
+    for (const removed of ['openPack', 'openBatch', 'unopened']) {
+      expect(rare.packs).not.toHaveProperty(removed);
+    }
   });
 
   it('exposes package.json for tooling', () => {

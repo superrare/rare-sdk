@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { resolveCurrency } from '../contracts/addresses.js';
 import { parseEventLogs, type Abi, type ContractEventName, type ContractEventArgsFromTopics } from 'viem';
 import type { TransactionResult } from './types/common.js';
-import type { PackCreateDropParams, PackPlan, PackPlanParams, PackQuote, PackQuoteParams } from './types/packs.js';
+import { packsAbi } from '../contracts/abis/packs.js';
+import type { PackClaim, PackCreateCollectionParams, PackCreateDropParams, PackPlan, PackPlanParams, PackQuote, PackQuoteParams } from './types/packs.js';
 
 const tiers = [
   { name: 'Common', slots: 80, percent: 55n },
@@ -23,6 +24,13 @@ const address = z.string().refine(s => isAddress(s)).transform(s => getAddress(s
 const nonzero = address.refine(a => !isAddressEqual(a, zeroAddress));
 const hash = z.string().regex(/^0x[0-9a-fA-F]{64}$/).transform(s => s as Hex);
 const bps = z.int().min(0).max(10000);
+function validateCounts(values: number[]) {
+  if (values.length !== tiers.length || values.reduce((a, b) => a + b, 0) > 64 ||
+      tiers.some((tier, i) => !values[i] || values[i]! > values[3]! * tier.slots)) {
+    throw new Error('Artwork counts exceed tier capacity or the 64-work limit, or a tier is empty.');
+  }
+}
+
 const planParams = z.object({
   tierCounts: z.array(z.int().min(1).max(64)).length(4),
   floorPriceRare: positive, clearingPriceRare: positive.optional(),
@@ -35,14 +43,12 @@ export function parsePlanParams(value: unknown) {
 
 export function planPacks(params: PackPlanParams): PackPlan {
   const { tierCounts, floorPriceRare, reserved, clearingPriceRare, depositedRare } = parsePlanParams(params);
+  validateCounts(tierCounts);
   const blocks = tierCounts[3]!;
   const maxSupply = blocks * 100;
   const requested = reserved ?? maxSupply;
   const floor = BigInt(floorPriceRare);
   const price = BigInt(clearingPriceRare ?? floorPriceRare);
-  if (tierCounts.reduce((a,b) => a + b) > 64 || tiers.some((t,i) => tierCounts[i]! > blocks * t.slots)) {
-    throw new Error('Artwork counts exceed tier capacity or the 64-work limit.');
-  }
   if (floor % 100n || price % 100n || floor >= 2n ** 96n || price < floor || price > floor * 5n ||
       requested > maxSupply || (requested < maxSupply && price !== floor)) {
     throw new Error('Invalid floor, clearing price or reservation count.');
@@ -81,15 +87,22 @@ export function verifyPlan(value: unknown, expected: PackPlan) {
   return data;
 }
 
-export function planDrop({ name, symbol, uris, floorPrice, startsAt }: PackCreateDropParams) {
+export function planCollection({ name, symbol, uris }: PackCreateCollectionParams) {
   const bytes = new TextEncoder();
   if (!name.trim() || !symbol.trim() || bytes.encode(name).length > 80 || bytes.encode(symbol).length > 16 || !Array.isArray(uris) || !uris.every(Array.isArray)) throw new Error('Invalid artwork.');
-  planPacks({ tierCounts: uris.map(row => row.length), floorPriceRare: String(packUint(floorPrice, 'floorPrice')) });
+  validateCounts(uris.map(row => row.length));
   const all = uris.flat();
-  if (new Set(all).size !== all.length || all.some(uri => !uri.trim() || bytes.encode(uri).length > 160)) {
+  if (all.length !== uris.reduce((n, row) => n + row.length, 0) || new Set(all).size !== all.length ||
+      all.some(uri => !uri.trim() || bytes.encode(uri).length > 160)) {
     throw new Error('Use unique artwork URIs of 1 to 160 bytes.');
   }
-  return [name, symbol, [uris[0]!, uris[1]!, uris[2]!, uris[3]!], floorPrice, packUint(startsAt, 'startsAt', 0n, maxUint64)] as const;
+  return [name, symbol, [uris[0]!, uris[1]!, uris[2]!, uris[3]!]] as const;
+}
+
+export function planDrop({ collection, floorPrice, startsAt }: PackCreateDropParams) {
+  const floor = packUint(floorPrice, 'floorPrice', 100n, 2n ** 96n - 1n);
+  if (floor % 100n) throw new Error('Floor price must be a multiple of 100 base units.');
+  return [packAddress(collection), floor, packUint(startsAt, 'startsAt', 0n, maxUint64)] as const;
 }
 
 export const rare = resolveCurrency('rare', 'sepolia');
@@ -232,6 +245,25 @@ export function parsePackEvent<A extends Abi, E extends ContractEventName<A>>(
   if (!event) throw new Error(`Missing ${events.join(' or ')} from ${address} in transaction ${transaction.txHash}.`);
   // viem filters the log by event name at runtime but loses the generic name in its array overload.
   return { ...transaction, ...event.args } as PackReceipt<A, E>;
+}
+
+// A claim either refunds in full or queues one contiguous range. Trust the
+// receipt for its first ID because other buyers may claim in the same block.
+export function parseClaim(contract: Address, reservationId: bigint, tx: TransactionResult): PackClaim {
+  const claimed = parsePackEvent(packsAbi, contract, tx, ['Claimed']);
+  const logs = tx.receipt.logs.filter(log => isAddressEqual(log.address, contract));
+  const ranges = parseEventLogs({ abi: packsAbi, logs, eventName: 'OpenRequested' });
+  const commits = parseEventLogs({ abi: packsAbi, logs, eventName: 'Committed' });
+  const range = ranges[0]?.args;
+  const openingId = range?.openingId ?? 0n;
+  if (claimed.reservationId !== reservationId ||
+      ranges.length !== (claimed.quantity ? 1 : 0) ||
+      (range && (!openingId || range.route !== 0n || range.quantity !== claimed.quantity)) ||
+      BigInt(commits.length) !== claimed.quantity ||
+      commits.some(({ args }, i) => args.openingId !== openingId + BigInt(i))) {
+    throw new Error(`Unexpected claim for reservation ${reservationId} at ${contract} in ${tx.txHash}.`);
+  }
+  return { ...claimed, openingId };
 }
 
 const marketSchema = quoteSchema.pick({ contract: true, unitPriceRare: true, odds: true, windowSeconds: true, priceImpactBps: true, change: true }).extend({ revision: uint, amountIn: positive, minOut: positive });

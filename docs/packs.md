@@ -7,9 +7,10 @@ Use Sepolia test assets only. Import `getPacksAddress` and `packsAbi` from
 
 A full hundred has 80 Common, 15 Uncommon, four Rare and one unique Super
 Rare. Supply equals 100 times the Super Rare URI count. Commit one or more
-distinct URIs per tier, with at most 64 works total. A successful settlement
-creates a new sealed ERC-1155 collection. Record chain ID, collection and
-token ID together. A fully refunded auction creates no collection.
+distinct URIs per tier, with at most 64 works total. The artist creates an
+empty ERC-1155 collection with fixed artwork, creator and royalties, then
+launches one auction against it. Token IDs start at one in tier and URI
+order. Record chain ID, collection and token ID together.
 
 ```ts
 import { createRareClient } from '@rareprotocol/rare-sdk';
@@ -23,11 +24,20 @@ const preview = artist.plan({
   tierCounts: [1, 1, 1, 2], floorPriceRare: String(floorPrice),
   reserved: 147, depositedRare: String(147n * floorPrice * 2n),
 });
-const { dropId } = await artist.createDrop({
-  contract, name: 'Field Notes', symbol: 'FIELD', floorPrice, startsAt: 0n,
+const { collection } = await artist.createCollection({
+  contract, name: 'Field Notes', symbol: 'FIELD',
   uris: [[common], [uncommon], [rare], [superRareA, superRareB]],
 });
+const { dropId } = await artist.createDrop({ contract, collection, floorPrice, startsAt: 0n });
 ```
+
+Save the collection address before launching. Inspect `artist.getCollection({ collection })`
+for owner, name, symbol, maximum supply and state. Only the creator can
+launch a Ready (0) collection. A launch locks it (1). Settlement with
+at least 100 filled packs mints only the full hundreds to the vault and
+seals the collection (2) permanently. A fully refunded auction leaves the
+collection empty and Ready for another launch. Refunds remain claimable by
+the old reservation ID. A start of `0n` starts immediately.
 
 `plan` works offline. `planViaApi` also checks the response from
 `POST /v1/packs/plan`. Use decimal strings in RARE base units for all
@@ -95,19 +105,33 @@ Do not request a fresh order until the original is accounted for.
 ## Reveal and choose
 
 For reservations, anyone can `settle({ contract, dropId })` after sellout or
-expiry. The payer claims. Filled units go to the recipient and refunds go
-to the payer's RARE credits. Under 100 units everything is refunded.
-647 deposits at 200 RARE with 600 fills at 100 RARE leave 69,400 RARE in
-refunds before distributions.
+expiry. Show **Claim packs** to the recipient for filled reservations.
+The claim starts every draw in the returned range and credits the entire
+refund to the payer once. If a payer sends packs to someone else, that
+recipient must claim before the refund becomes withdrawable. For an entirely
+unfilled reservation, only the payer claims and no draw starts.
+
+Under 100 reservations the auction refunds everyone. With 647 deposits
+of 200 $RARE and 600 fills at 100 $RARE, the vault protects 69,400 $RARE
+for refunds before distributions.
 
 ```ts
-const claimed = await packs.claim({ contract, reservationId: purchase.id });
-if (claimed.quantity > 0n) {
-  const { openingId } = await packs.openPack({ contract, dropId });
-  // Persist openingId before waiting. Pipelines sponsors settlement.
-  const result = await packs.waitForReveal({ contract, openingId });
+const reservation = { contract, reservationId: purchase.id };
+const { openingId, quantity, refund, txHash } = await packs.claim(reservation);
+// Persist txHash, openingId and quantity before waiting.
+const { claimed, requested } = await packs.getReservation(reservation);
+if (quantity > 0n) {
+  const first = await packs.waitForReveal({ contract, openingId });
 }
 ```
+
+The SDK verifies a contiguous range of `quantity` commitments starting
+at `openingId`. A refund-only claim reports both as zero. A transaction
+requests up to 600 draws. If `claimed` is false, repeat `claim` with the
+same reservation ID to continue after `requested` units. Track each
+transaction's range separately because other claims can interleave.
+Pipelines sponsors allocation automatically. No need to wait for earlier
+results to claim another range.
 
 For repacks, use `purchase.id` as the opening ID. No second wallet prompt
 is needed. A timeout stops polling only. On reload, call `waitForReveal` with
@@ -131,9 +155,8 @@ credits the displayed RARE once and returns the copy to inventory. After
 the deadline anyone may `expire` the offer. The collector retains the right
 to keep the art. Use `credits({ contract, account })` and `withdraw({ contract })`
 for RARE earnings, refunds and sellbacks. No API or Cart is needed for these
-actions. Primary batches of 1–50 use `openBatch` with a drop ID and quantity.
-Start with 10 per transaction on Sepolia and estimate gas before sending. Use the first opening ID and quantity for `sellBackBatch`.
-Check every returned event before taking a batch of offers.
+actions. Use the first opening ID and a quantity of 1–50 for `sellBackBatch`.
+Review every offer before selling back a contiguous range.
 
 ## Inventory and reconciliation
 
@@ -142,7 +165,7 @@ or pass the collection ID. Both routes remove a pick at assignment and add
 it back on a confirmed sellback. On-chain works are physical balances.
 Use `quote` for signed pricing. Refresh the market while the page is open.
 
-Persist the purchase or opening hash and call
+Persist the repack purchase or primary claim hash and call
 `packs.progress({ contract, openingId: String(openingId), payment: txHash })`.
 Only a `confirmed` result carries the artwork and decision fields. Earlier
 states are `confirming`, `allocating` and `settling`. Public transaction data
@@ -171,3 +194,19 @@ and exclusive limit. The remaining 65 bytes authenticate the order digest,
 canonical block hash and limit. No signature reserves inventory. A new global
 payment counts against a scarce collection until a fresh quote incorporates
 its allocation. An expired or exhausted quote must be reviewed again.
+
+## Reproduce the local lifecycle check
+
+Build `pack-protocol` with `forge build` including its test contracts, then
+run the following from `rare-sdk` with Anvil installed. Adjust the artifact
+directory for your checkout.
+
+```sh
+npm run build
+PACKS_CONTRACTS_OUT=../pack-protocol/out npx vitest run test/e2e-live/sdk/packs.test.ts
+```
+
+The test starts an isolated local chain, deploys the vault and exercises
+a failed auction, relaunch and 747 reservations gifted to another wallet.
+It checks one refund and two claim ranges covering all 700 filled units.
+It uses no remote RPC or wallet credentials.

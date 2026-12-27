@@ -93,10 +93,23 @@ export type PackPlanningNamespace = {
   parseQuote: (params: PackContractParams & { quote: unknown }) => PackQuote;
 };
 
-export type PackCreateDropParams = PackContractParams & {
+export type PackCreateCollectionParams = PackContractParams & {
   name: string;
   symbol: string;
   uris: readonly (readonly string[])[];
+};
+
+export type PackCollection = {
+  owner: Address;
+  /** 0 Ready, 1 Locked, 2 Sealed. */
+  state: number;
+  maxSupply: bigint;
+  name: string;
+  symbol: string;
+};
+
+export type PackCreateDropParams = PackContractParams & {
+  collection: Address;
   floorPrice: bigint;
   startsAt: bigint;
 };
@@ -118,7 +131,13 @@ type Write<P, E extends ContractEventName<typeof packsAbi>> =
 type BatchWrite<E extends 'Revealed' | 'SoldBack'> =
   (params: Batch) => Promise<TransactionResult & { events: ContractEventArgsFromTopics<typeof packsAbi, E>[] }>;
 
+export type PackClaim = TransactionResult & ContractEventArgsFromTopics<typeof packsAbi, 'Claimed'> & {
+  /** First ID in this contiguous range. Zero for a refund-only claim. */
+  openingId: bigint;
+};
+
 export type PacksNamespace = PackPlanningNamespace & {
+  getCollection: (params: { collection: Address }) => Promise<PackCollection>;
   getDrop: View<PackDropParams, 'getDrop'>;
   getReservation: View<PackReservationParams, 'getReservation'>;
   waitForReveal: View<PackOpeningParams & { timeoutMs?: number; signal?: AbortSignal }, 'getOpening'>;
@@ -133,7 +152,6 @@ export type PacksNamespace = PackPlanningNamespace & {
   orderDigest: View<PackPurchaseParams, 'orderDigest'>;
   nonces: View<Account, 'nonces'>;
   credits: View<Account, 'credits'>;
-  unopened: View<PackDropParams & Account, 'unopened'>;
   pendingPrimary: View<PackDropParams, 'pendingPrimary'>;
   dropCount: View<PackContractParams, 'dropCount'>;
   duration: View<PackContractParams, 'duration'>;
@@ -149,6 +167,7 @@ export type PacksNamespace = PackPlanningNamespace & {
   usdc: View<PackContractParams, 'usdc'>;
   adapter: View<PackContractParams, 'adapter'>;
   treasury: View<PackContractParams, 'treasury'>;
+  createCollection: Write<PackCreateCollectionParams, 'CollectionCreated'>;
   createDrop: Write<PackCreateDropParams, 'DropCreated'>;
   approve: (params: PackPurchaseParams) => Promise<PackApproval>;
   approveFunds: (params: Funds) => Promise<PackApproval>;
@@ -156,9 +175,7 @@ export type PacksNamespace = PackPlanningNamespace & {
   buy: Write<PackPurchaseParams, 'Purchased'>;
   relay: Write<PackPurchaseParams, 'Purchased'>;
   settle: Write<PackDropParams, 'Settled'>;
-  claim: Write<PackReservationParams, 'Claimed'>;
-  openPack: Write<PackDropParams, 'OpenRequested'>;
-  openBatch: Write<PackDropParams & { quantity: bigint }, 'OpenRequested'>;
+  claim: (params: PackReservationParams) => Promise<PackClaim>;
   keep: Write<PackOpeningParams, 'Kept'>;
   sellBack: Write<PackOpeningParams, 'SoldBack'>;
   sellBackBatch: BatchWrite<'SoldBack'>;
