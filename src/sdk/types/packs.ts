@@ -75,7 +75,9 @@ export type PackQuote = PackContractParams & {
   odds: { dropId: string; tier: number; copies: string; total: string; original: string; offer: string }[];
 };
 
-export type PackMarket = PackContractParams & { revision: string; unitPriceRare: string; odds: PackQuote['odds'] };
+export type PackMarketParams = PackContractParams & { dropId: string; input?: PackQuoteParams['input']; auction?: boolean };
+export type PackMarket = PackContractParams & Pick<PackQuote, 'unitPriceRare' | 'odds' | 'windowSeconds' | 'priceImpactBps' | 'change'>
+  & { revision: string; amountIn: string; minOut: string };
 export type PackProgressParams = { openingId: string; payment?: Hex };
 export type PackProgress = { openingId: string } & (
   | { state: 'confirming' | 'allocating' | 'settling' }
@@ -83,7 +85,7 @@ export type PackProgress = { openingId: string } & (
       collector: Address; offer: string; price: string; expiresAt: string; status: number }
 );
 export type PackPlanningNamespace = {
-  market: (params: PackContractParams & { dropId: string }) => Promise<PackMarket>;
+  market: (params: PackMarketParams) => Promise<PackMarket>;
   progress: (params: PackContractParams & PackProgressParams) => Promise<PackProgress>;
   plan: (params: PackPlanParams) => PackPlan;
   planViaApi: (params: PackPlanParams) => Promise<PackPlan>;

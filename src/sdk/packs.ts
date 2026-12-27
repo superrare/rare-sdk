@@ -1,4 +1,4 @@
-import { erc20Abi, recoverAddress, hashTypedData, isAddressEqual, parseEventLogs, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
+import { erc20Abi, recoverAddress, sliceHex, hexToBigInt, hashTypedData, isAddressEqual, parseEventLogs, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
 import { packsAbi as abi } from '../contracts/abis/packs.js';
 import { waitForAllocation } from './packs-wait-shell.js';
@@ -99,14 +99,17 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     const { message } = plan.typedData;
     const signer = await wallet();
     if (!isAddressEqual(message.payer, signer.accountAddress)) throw new Error('Packs order payer must be the selected wallet.');
+    const proof = plan.order.quoteSignature;
+    const at = hexToBigInt(sliceHex(proof, 0, 8));
+    const limit = hexToBigInt(sliceHex(proof, 8, 16));
     const [nonce, digest, token, operator, hash] = await Promise.all([
       rpc.readContract({ ...vault, functionName: 'nonces', args: [message.payer] }),
       rpc.readContract({ ...vault, functionName: 'orderDigest', args: [message] }),
       rpc.readContract({ ...vault, functionName: 'rare' }),
       rpc.readContract({ ...vault, functionName: 'operator' }),
-      rpc.readContract({ ...vault, functionName: 'quoteDigest', args: [message] }),
+      rpc.readContract({ ...vault, functionName: 'quoteDigest', args: [message, at, limit] }),
     ]);
-    if (!isAddressEqual(await recoverAddress({ hash, signature: plan.order.quoteSignature }), operator)) {
+    if (!isAddressEqual(await recoverAddress({ hash, signature: sliceHex(proof, 16) }), operator)) {
       throw new Error('Invalid operator quote.');
     }
     if (nonce !== message.nonce || hashTypedData(plan.typedData) !== digest || !isAddressEqual(token, rare)) {
@@ -128,7 +131,8 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
           message.maxRare > 5n * d.floorPrice * message.quantity) throw new Error('Invalid or stale auction terms.');
     } else {
       const available = await rpc.readContract({ ...vault, functionName: 'available', args: [message.dropId] });
-      if (!available) throw new Error('No available repack.');
+      const cursor = await rpc.readContract({ ...vault, functionName: 'capacityCursor', args: [message.dropId] });
+      if (!available || cursor >= limit) throw new Error('Stale repack capacity. Request a new quote.');
     }
     return { ...plan, signer, vault };
   }

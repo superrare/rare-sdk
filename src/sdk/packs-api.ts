@@ -11,8 +11,8 @@ export function nowSeconds() {
 export function createPacksApi(client: ApiClient) {
   const planning: PackPlanningNamespace = {
     plan: planPacks,
-    async market({ contract, dropId }) {
-      const body = { dropId: String(packUint(BigInt(dropId), 'dropId', 0n)) };
+    async market({ contract, dropId, input, auction }) {
+      const body = { input, auction, dropId: String(packUint(BigInt(dropId), 'dropId', 0n)) };
       const { data } = await client.POST('/v1/packs/market', { body });
       const result = parseMarket(data?.data);
       if (result.contract !== packAddress(contract)) throw new Error('Unexpected Packs market.');

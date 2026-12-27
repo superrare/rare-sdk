@@ -52,7 +52,7 @@ describe('Packs settlement in RARE', () => {
 
 const order = {
   payer, recipient, route: '0', dropId: '1', quantity: '2', input: rare, amountIn: amount(200), maxRare: amount(200),
-  maximum: '0', quoteSignature: '0x' + '11'.repeat(65), minOut: amount(200), nonce: '17', terms: zeroHash, deadline: String(now + 240n),
+  maximum: '0', quoteSignature: '0x' + '11'.repeat(81), minOut: amount(200), nonce: '17', terms: zeroHash, deadline: String(now + 240n),
 } as const;
 const quote = {
   order, contract, chainId: 11155111, unitPriceRare: amount(100), blockNumber: '999', windowSeconds: 900,
@@ -74,7 +74,7 @@ describe('Packs checkout', () => {
   });
 
   it('uses the registered Sepolia vault and rejects unsupported chains', () => {
-    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0xef7d008493dfecf54c32aa2c7b670d082b1a4367');
+    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0x02300384faca614f56cc4a574699a043a88ff1e5');
     expect(() => getPacksAddress('mainnet')).toThrow(/not configured/);
   });
 

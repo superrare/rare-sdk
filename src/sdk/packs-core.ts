@@ -115,7 +115,7 @@ export function quoteRequest(value: unknown) {
 const orderSchema = z.object({
   payer: nonzero, recipient: nonzero, route: z.enum(['0','1','2']), dropId: uint, quantity: positive,
   input: address, amountIn: positive, minOut: positive, maxRare: positive, maximum: uint,
-  quoteSignature: z.string().regex(/^0x[0-9a-fA-F]{130}$/).transform(v => v as Hex), terms: hash, nonce: uint, deadline: positive,
+  quoteSignature: z.string().regex(/^0x[0-9a-fA-F]{162}$/).transform(v => v as Hex), terms: hash, nonce: uint, deadline: positive,
 });
 const quoteSchema = z.object({
   contract: nonzero, chainId: z.literal(sepolia.id), order: orderSchema, blockNumber: uint, unitPriceRare: positive,
@@ -234,7 +234,7 @@ export function parsePackEvent<A extends Abi, E extends ContractEventName<A>>(
   return { ...transaction, ...event.args } as PackReceipt<A, E>;
 }
 
-const marketSchema = quoteSchema.pick({ contract: true, unitPriceRare: true, odds: true }).extend({ revision: uint });
+const marketSchema = quoteSchema.pick({ contract: true, unitPriceRare: true, odds: true, windowSeconds: true, priceImpactBps: true, change: true }).extend({ revision: uint, amountIn: positive, minOut: positive });
 const progressInput = z.object({ openingId: positive, payment: hash.optional() });
 const progressSchema = z.union([
   z.strictObject({ openingId: positive, state: z.enum(['confirming', 'allocating', 'settling']) }),

@@ -157,3 +157,17 @@ The artist and platform earn 10% and 5%. The 55%, 100%, 275% and 1,000%
 primary offers lock 80% per full hundred. The remaining 5% adds free cash.
 The optional `approveFunds` and `fund` calls donate RARE to this common
 reserve. Funding creates no draw or withdrawal entitlement.
+
+## Paid capacity
+
+Use `packs.market({ contract, dropId: '1', input: 'ETH' })` for browsing. Add
+`auction: true` to preview one primary reservation. This call includes the
+estimated input, minimum, change, impact and decision window. Request a
+short-lived signed quote on Buy and compare the estimate and offers again.
+
+The Sepolia vault checks a signed upper bound on the number of paid draws.
+The first two eight-byte words of quoteSignature carry the checkpoint block
+and exclusive limit. The remaining 65 bytes authenticate the order digest,
+canonical block hash and limit. No signature reserves inventory. A new global
+payment counts against a scarce collection until a fresh quote incorporates
+its allocation. An expired or exhausted quote must be reviewed again.
