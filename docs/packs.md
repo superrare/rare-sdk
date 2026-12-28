@@ -39,9 +39,9 @@ seals the collection (2) permanently. A fully refunded auction leaves the
 collection empty and Ready for another launch. Refunds remain claimable by
 the old reservation ID. A start of `0n` starts immediately.
 
-The API checks SuperRare creator approval for the registered artist before
-authorizing a primary purchase. Previously paid claims remain valid if
-approval changes. Primary and repack sales each credit the original artist
+Any artist can sell on Ethereum Sepolia. The mainnet policy requires
+SuperRare approval for the registered artist. Packs is available on
+Ethereum Sepolia only. Primary and repack sales each credit the original artist
 10% and the platform 5%. The 10% external royalty does not stack on Packs
 sales. There is no separate sellback fee.
 
