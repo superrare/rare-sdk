@@ -32,7 +32,10 @@ export type PackPlan = {
 
 export type PackQuoteParams = PackContractParams & {
   payer: Address;
+  /** Sole beneficiary of artwork, change, refunds and sellbacks. Defaults to payer. */
   recipient?: Address;
+  /** Spend this much available $RARE credit from the payer, only for self-purchases. */
+  credit?: string;
   /** 0 reserves primary packs, 1 draws a collection repack, 2 draws globally. */
   route: 0 | 1 | 2;
   dropId: string;
@@ -60,6 +63,7 @@ export type PackOrder = {
   terms: Hex;
   nonce: string;
   deadline: string;
+  credit: string;
 };
 
 export type PackQuote = PackContractParams & {
@@ -75,9 +79,11 @@ export type PackQuote = PackContractParams & {
   odds: { dropId: string; tier: number; copies: string; total: string; original: string; offer: string }[];
 };
 
-export type PackMarketParams = PackContractParams & { dropId: string; input?: PackQuoteParams['input']; auction?: boolean };
+export type PackMarketParams = PackContractParams & {
+  dropId: string; input?: PackQuoteParams['input']; auction?: boolean; quantity?: string; payer?: Address; credit?: string;
+};
 export type PackMarket = PackContractParams & Pick<PackQuote, 'unitPriceRare' | 'odds' | 'windowSeconds' | 'priceImpactBps' | 'change'>
-  & { revision: string; amountIn: string; minOut: string };
+  & { revision: string; amountIn: string; minOut: string; quantity: string; credit: string; maxRare: string };
 export type PackProgressParams = { openingId: string; payment?: Hex };
 export type PackProgress = { openingId: string } & (
   | { state: 'confirming' | 'allocating' | 'settling' }
@@ -123,14 +129,15 @@ export type PackApproval = {
 
 type Account = PackContractParams & { account: Address };
 type Funds = PackContractParams & { amount: bigint };
-type Batch = PackOpeningParams & { quantity: bigint };
+export type PackDecideParams = PackContractParams & { keepIds: readonly bigint[]; sellIds: readonly bigint[] };
+export type PackDecision = TransactionResult & {
+  kept: ContractEventArgsFromTopics<typeof packsAbi, 'Kept'>[];
+  sold: ContractEventArgsFromTopics<typeof packsAbi, 'SoldBack'>[];
+};
 type View<P, N extends ContractFunctionName<typeof packsAbi, 'view'>> =
   (params: P) => Promise<ContractFunctionReturnType<typeof packsAbi, 'view', N>>;
 type Write<P, E extends ContractEventName<typeof packsAbi>> =
   (params: P) => Promise<TransactionResult & ContractEventArgsFromTopics<typeof packsAbi, E>>;
-type BatchWrite<E extends 'Revealed' | 'SoldBack'> =
-  (params: Batch) => Promise<TransactionResult & { events: ContractEventArgsFromTopics<typeof packsAbi, E>[] }>;
-
 export type PackClaim = TransactionResult & ContractEventArgsFromTopics<typeof packsAbi, 'Claimed'> & {
   /** First ID in this contiguous range. Zero for a refund-only claim. */
   openingId: bigint;
@@ -176,9 +183,8 @@ export type PacksNamespace = PackPlanningNamespace & {
   relay: Write<PackPurchaseParams, 'Purchased'>;
   settle: Write<PackDropParams, 'Settled'>;
   claim: (params: PackReservationParams) => Promise<PackClaim>;
-  keep: Write<PackOpeningParams, 'Kept'>;
-  sellBack: Write<PackOpeningParams, 'SoldBack'>;
-  sellBackBatch: BatchWrite<'SoldBack'>;
+  recoverClaim: (params: PackReservationParams & { txHash: Hex }) => Promise<PackClaim>;
+  decide: (params: PackDecideParams) => Promise<PackDecision>;
   expire: Write<PackOpeningParams, 'Expired'>;
   withdraw: Write<PackContractParams, 'Withdrawn'>;
 };

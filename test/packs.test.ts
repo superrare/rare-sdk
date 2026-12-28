@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, hashTypedData, maxUint128, zeroAddress, zeroHash, type TransactionReceipt } from 'viem';
 import { getPacksAddress, packsAbi } from '../src/sdk/contracts.js';
-import { offerTerms, buildOrder, parseClaim, planCollection, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
+import { marketRequest, parseMarket, planDecision, offerTerms, buildOrder, parseClaim, planCollection, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
 
 const contract = '0x1000000000000000000000000000000000000000';
 const payer = '0x2000000000000000000000000000000000000000';
@@ -69,7 +69,7 @@ describe('Primary claim receipts', () => {
     const logs = [
       {
         address: contract,
-        topics: encodeEventTopics({ abi, eventName: 'Claimed', args: { reservationId: 7n, payer } }),
+        topics: encodeEventTopics({ abi, eventName: 'Claimed', args: { reservationId: 7n, recipient } }),
         data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [quantity, 120n]),
       },
       ...ids.map(openingId => ({
@@ -89,7 +89,7 @@ describe('Primary claim receipts', () => {
   it('returns the first opening ID even for a large gift claim', () => {
     const ids = Array.from({ length: 600 }, (_, i) => BigInt(i + 71));
     expect(parseClaim(contract, 7n, transaction(600n, ids))).toMatchObject({
-      reservationId: 7n, payer, openingId: 71n, quantity: 600n, refund: 120n,
+      reservationId: 7n, recipient, openingId: 71n, quantity: 600n, refund: 120n,
     });
   });
 
@@ -108,7 +108,7 @@ describe('Primary claim receipts', () => {
 });
 
 const order = {
-  payer, recipient, route: '0', dropId: '1', quantity: '2', input: rare, amountIn: amount(200), maxRare: amount(200),
+  payer, recipient, credit: '0', route: '0', dropId: '1', quantity: '2', input: rare, amountIn: amount(200), maxRare: amount(200),
   maximum: '0', quoteSignature: '0x' + '11'.repeat(81), minOut: amount(200), nonce: '17', terms: zeroHash, deadline: String(now + 240n),
 } as const;
 const quote = {
@@ -122,6 +122,46 @@ const quote = {
 const request = quoteRequest({ contract, payer, recipient, route: 0, dropId: '1', quantity: '2', input: 'RARE' });
 
 describe('Packs checkout', () => {
+  it.each([50, 200])('authorizes %i RARE credit separately from wallet payment', value => {
+    const credit = amount(value);
+    const remainder = amount(200 - value);
+    const params = { ...request, recipient: payer, credit } as const;
+    const partial = {
+      ...quote, expectedOut: remainder,
+      order: { ...order, recipient: payer, credit, amountIn: remainder, minOut: remainder },
+    };
+    const verified = verifyQuote(contract, partial, now, quoteRequest(params));
+    expect(buildOrder(contract, verified.order, now).typedData.message.credit).toBe(BigInt(credit));
+    expect(() => verifyQuote(contract, partial, now, { ...params, credit: '0' })).toThrow();
+    expect(() => quoteRequest({ ...params, recipient })).toThrow();
+    const market = { ...quote, revision: '2', maxRare: amount(200), quantity: '2', credit, amountIn: remainder, minOut: remainder };
+    const view = marketRequest({ ...params, auction: true });
+    expect(parseMarket(market, view)).toMatchObject({ amountIn: remainder });
+    expect(() => parseMarket({ ...market, credit: '0' }, view)).toThrow();
+    expect(() => marketRequest({ contract, dropId: '0', quantity: '2' })).toThrow();
+    expect(() => marketRequest({ contract, dropId: '1', credit })).toThrow();
+  });
+
+  it.each([['ETH', zeroAddress], ['USDC', usdc]] as const)('only swaps the wallet portion with %s', (input, token) => {
+    const credit = amount(50);
+    const partial = {
+      ...quote, expectedOut: amount(151), change: amount(1),
+      order: { ...order, input: token, recipient: payer, credit, amountIn: '500', minOut: amount(150) },
+    };
+    const params = { ...request, recipient: payer, input, credit } as const;
+    expect(verifyQuote(contract, partial, now, params)).toMatchObject({ change: amount(1) });
+    expect(() => quoteRequest({ ...params, credit: amount(200), maxRare: amount(200) })).toThrow();
+  });
+
+  it('accepts up to fifty distinct decisions in one call', () => {
+    const keepIds = Array.from({ length: 49 }, (_, i) => BigInt(i + 1));
+    expect(planDecision({ contract, keepIds, sellIds: [50n] })).toEqual([keepIds, [50n]]);
+    for (const sellIds of [[1n], [50n, 50n], [50n, 51n], [0n]]) {
+      expect(() => planDecision({ contract, keepIds, sellIds })).toThrow();
+    }
+    expect(() => planDecision({ contract, keepIds: [], sellIds: [] })).toThrow();
+  });
+
   it('resumes the same opening after an interrupted wait without another purchase', async () => {
     const { waitForAllocation } = await import('../src/sdk/packs-wait-shell.js');
     const read = async () => ({ status: 1, id: 77n });
@@ -131,7 +171,7 @@ describe('Packs checkout', () => {
   });
 
   it('uses the registered Sepolia vault and rejects unsupported chains', () => {
-    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0x364bad0b6e1d3976c14a058667fc8374889cd051');
+    expect(getPacksAddress('sepolia').toLowerCase()).toBe('0x69c050e7ea09566cf6f95e14e4f314b85bf0bf10');
     expect(() => getPacksAddress('mainnet')).toThrow(/not configured/);
   });
 

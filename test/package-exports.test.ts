@@ -98,7 +98,9 @@ describe('package exports', () => {
     expect(rare.packs.getCollection).toBeTypeOf('function');
     expect(rare.packs.createDrop).toBeTypeOf('function');
     expect(rare.packs.claim).toBeTypeOf('function');
-    for (const removed of ['openPack', 'openBatch', 'unopened']) {
+    expect(rare.packs.decide).toBeTypeOf('function');
+    expect(rare.packs.recoverClaim).toBeTypeOf('function');
+    for (const removed of ['keep', 'sellBack', 'sellBackBatch', 'openPack', 'openBatch', 'unopened']) {
       expect(rare.packs).not.toHaveProperty(removed);
     }
   });

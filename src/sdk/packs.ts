@@ -1,9 +1,9 @@
-import { erc20Abi, recoverAddress, sliceHex, hexToBigInt, hashTypedData, isAddressEqual, parseEventLogs, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
+import { erc20Abi, recoverAddress, sliceHex, hexToBigInt, hashTypedData, isAddressEqual, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
 import { packsAbi as abi, packCollectionAbi } from '../contracts/abis/packs.js';
 import { waitForAllocation } from './packs-wait-shell.js';
 import { requireWallet } from './wallet-shell.js';
-import { packAddress, packUint, parsePackEvent, parseClaim, buildOrder, planCollection, planDrop, rare, usdc } from './packs-core.js';
+import { packAddress, packUint, parsePackEvent, parseClaim, transactionHash, planDecision, parseDecision, buildOrder, planCollection, planDrop, rare, usdc } from './packs-core.js';
 import { nowSeconds, type createPacksApi } from './packs-api.js';
 import { waitForSuccessfulTransactionReceipt } from './transaction-receipt.js';
 import type { RareClientConfig } from './types/client.js';
@@ -13,7 +13,6 @@ const drop = (id: bigint) => packUint(id, 'dropId');
 const pool = (id: bigint) => packUint(id, 'dropId', 0n);
 const opening = (id: bigint) => packUint(id, 'openingId');
 const reservation = (id: bigint) => packUint(id, 'reservationId');
-const batch = (n: bigint) => packUint(n, 'quantity', 1n, 50n);
 
 type PackCall<A extends Abi> = {
   [K in ContractFunctionName<A, 'nonpayable' | 'payable'>]: {
@@ -118,6 +117,9 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     if (isAddressEqual(message.input, usdc) && !isAddressEqual(await rpc.readContract({ ...vault, functionName: 'usdc' }), usdc)) {
       throw new Error('Unexpected USDC deployment.');
     }
+    if (message.credit && message.credit > await rpc.readContract({ ...vault, functionName: 'credits', args: [message.payer] })) {
+      throw new Error('Insufficient available Packs credit.');
+    }
     if (message.route === 0n) {
       const args = [message.dropId] as const;
       const [d, price, duration, block] = await Promise.all([
@@ -152,7 +154,7 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     const tx = await submit();
     const result = parsePackEvent(abi, contract, tx, ['Purchased']);
     if (!isAddressEqual(result.payer, message.payer) || result.nonce !== message.nonce || result.route !== message.route ||
-        result.due !== message.maxRare || result.due + result.change < message.minOut) {
+        result.due !== message.maxRare || result.due - message.credit + result.change < message.minOut) {
       throw new Error(`Unexpected purchase in ${tx.txHash}.`);
     }
     return result;
@@ -191,19 +193,18 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
       const tx = await send(contract, { functionName: 'claim', args: [reservation(reservationId)] });
       return parseClaim(contract, reservationId, tx);
     },
-    keep: ({ contract, openingId }) => write(contract, { functionName: 'keep', args: [opening(openingId)] }, 'Kept'),
+    async recoverClaim({ contract, reservationId, txHash }) {
+      const { address } = target(contract);
+      const id = reservation(reservationId);
+      return parseClaim(address, id, await confirmed(address, transactionHash(txHash), 'claim'));
+    },
     expire: ({ contract, openingId }) => write(contract, { functionName: 'expire', args: [opening(openingId)] }, 'Expired'),
-    sellBack: ({ contract, openingId }) => write(contract, { functionName: 'sellBack', args: [opening(openingId)] }, 'SoldBack'),
     withdraw: ({ contract }) => write(contract, { functionName: 'withdraw', args: [] }, 'Withdrawn'),
     fund: ({ contract, amount }) => write(contract, { functionName: 'fund', args: [packUint(amount, 'amount')] }, 'Funded'),
-    async sellBackBatch({ contract, openingId, quantity }) {
-      const tx = await send(contract, { functionName: 'sellBackBatch', args: [opening(openingId), batch(quantity)] });
-      const logs = tx.receipt.logs.filter(log => isAddressEqual(log.address, contract));
-      const events = parseEventLogs({ abi, logs, eventName: 'SoldBack' }).map(log => log.args);
-      if (BigInt(events.length) !== quantity || events.some((e, i) => e.openingId !== openingId + BigInt(i))) {
-        throw new Error(`Unexpected SoldBack events in ${tx.txHash}.`);
-      }
-      return { ...tx, events };
+    async decide(params) {
+      const [keepIds, sellIds] = planDecision(params);
+      const tx = await send(params.contract, { functionName: 'decide', args: [keepIds, sellIds] });
+      return parseDecision({ contract: params.contract, keepIds, sellIds }, tx);
     },
     getDrop: ({ contract, dropId }) => rpc.readContract({
       ...target(contract), functionName: 'getDrop', args: [drop(dropId)],

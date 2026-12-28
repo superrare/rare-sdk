@@ -1,7 +1,7 @@
 import type { Hex } from 'viem';
 import type { ApiClient } from '../data-access/client.js';
 import { getPacksAddress } from '../contracts/addresses.js';
-import { parseMarket, parseProgressInput, parseProgress, packAddress, packUint, parsePlanParams, planPacks, quoteRequest, transactionHash, verifyPlan, verifyQuote } from './packs-core.js';
+import { parseMarket, marketRequest, parseProgressInput, parseProgress, packAddress, parsePlanParams, planPacks, quoteRequest, transactionHash, verifyPlan, verifyQuote } from './packs-core.js';
 import type { PackOrder, PackPlanningNamespace } from './types/packs.js';
 
 export function nowSeconds() {
@@ -11,11 +11,12 @@ export function nowSeconds() {
 export function createPacksApi(client: ApiClient) {
   const planning: PackPlanningNamespace = {
     plan: planPacks,
-    async market({ contract, dropId, input, auction }) {
-      const body = { input, auction, dropId: String(packUint(BigInt(dropId), 'dropId', 0n)) };
+    async market(params) {
+      const contract = packAddress(params.contract);
+      const body = marketRequest(params);
       const { data } = await client.POST('/v1/packs/market', { body });
-      const result = parseMarket(data?.data);
-      if (result.contract !== packAddress(contract)) throw new Error('Unexpected Packs market.');
+      const result = parseMarket(data?.data, body);
+      if (result.contract !== contract) throw new Error('Unexpected Packs market.');
       return result;
     },
     async progress({ contract, ...params }) {

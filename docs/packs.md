@@ -39,6 +39,12 @@ seals the collection (2) permanently. A fully refunded auction leaves the
 collection empty and Ready for another launch. Refunds remain claimable by
 the old reservation ID. A start of `0n` starts immediately.
 
+The API checks SuperRare creator approval for the registered artist before
+authorizing a primary purchase. Previously paid claims remain valid if
+approval changes. Primary and repack sales each credit the original artist
+10% and the platform 5%. The 10% external royalty does not stack on Packs
+sales. There is no separate sellback fee.
+
 `plan` works offline. `planViaApi` also checks the response from
 `POST /v1/packs/plan`. Use decimal strings in RARE base units for all
 planning amounts. The floor and clearing price must be positive multiples
@@ -65,12 +71,21 @@ the following before requesting any wallet action.
   review the API estimate. Direct RARE skips the swap.
 - `unitPriceRare`, `order.maxRare` (total RARE credited), `order.minOut`,
   `expectedOut`, `change`, `priceImpactBps`, Unix `order.deadline` and
-  `refundTerms`. A swap returns any excess RARE immediately to the payer.
+  `refundTerms`. A swap returns any excess $RARE immediately to the recipient.
   There is no reverse swap. A 90% fall in RARE's USD price reduces the
   indicative dollar value by 90% even when every liability is funded.
 - `odds` by drop and tier, including copies, total, original and current
   offers, plus `windowSeconds`. Primary offers are indicative until clearing.
   Repack offers apply to this purchase only.
+
+For a credit preview call `packs.market({ contract, auction: true, dropId:
+String(dropId), payer, quantity: '2', input: 'RARE', credit: '1000000000000' })`.
+Pass the same credit in the signed quote request and use the preview's
+`maxRare` as the total reservation amount to hold the deposit steady as
+prices descend. Only self-purchases can apply credit. Show `order.credit`
+separately from the wallet remainder `order.amountIn`. For full credit
+select RARE and skip approval. The wallet input is zero. Any unspent
+credit remains withdrawable.
 
 Route 0 reserves a primary drop. An optional `maxRare` deposit must divide
 evenly across units. Route 1 selects returned inventory by drop. Route 2
@@ -104,12 +119,11 @@ Do not request a fresh order until the original is accounted for.
 
 ## Reveal and choose
 
-For reservations, anyone can `settle({ contract, dropId })` after sellout or
-expiry. Show **Claim packs** to the recipient for filled reservations.
-The claim starts every draw in the returned range and credits the entire
-refund to the payer once. If a payer sends packs to someone else, that
-recipient must claim before the refund becomes withdrawable. For an entirely
-unfilled reservation, only the payer claims and no draw starts.
+Pipelines settles funded auctions at sellout or expiry. Anyone can call
+`settle({ contract, dropId })` as a fallback. Show **Claim packs** to the
+recipient. The claim starts every draw in the returned range and credits
+the entire refund to the recipient once. Only the recipient may claim,
+including for an entirely unfilled reservation that starts no draw.
 
 Under 100 reservations the auction refunds everyone. With 647 deposits
 of 200 $RARE and 600 fills at 100 $RARE, the vault protects 69,400 $RARE
@@ -118,7 +132,8 @@ for refunds before distributions.
 ```ts
 const reservation = { contract, reservationId: purchase.id };
 const { openingId, quantity, refund, txHash } = await packs.claim(reservation);
-// Persist txHash, openingId and quantity before waiting.
+// Save the hash for each claim. Recover its full range after a refresh.
+const range = await packs.recoverClaim({ ...reservation, txHash });
 const { claimed, requested } = await packs.getReservation(reservation);
 if (quantity > 0n) {
   const first = await packs.waitForReveal({ contract, openingId });
@@ -150,13 +165,22 @@ Primary entitlements are fully covered at settlement and can all open together.
 Each paid repack locks its own maximum. Check repackCount, pendingLocal and
 available for live capacity. Payments can overlap allocations and decisions.
 
-Only the recipient may `keep` or `sellBack` with that opening ID. The latter
-credits the displayed RARE once and returns the copy to inventory. After
-the deadline anyone may `expire` the offer. The collector retains the right
-to keep the art. Use `credits({ contract, account })` and `withdraw({ contract })`
-for RARE earnings, refunds and sellbacks. No API or Cart is needed for these
-actions. Use the first opening ID and a quantity of 1–50 for `sellBackBatch`.
-Review every offer before selling back a contiguous range.
+Only the recipient can submit decisions. To keep the first and sell the
+third opening of a confirmed range in a single wallet confirmation, use
+
+```ts
+const { kept, sold } = await packs.decide({
+  contract, keepIds: [openingId], sellIds: [openingId + 2n],
+});
+```
+
+Supply 1–50 distinct IDs across both arrays. Use an empty array for either
+side of a single decision. Unselected openings stay untouched. Duplicate
+IDs, unauthorized decisions and expired sales revert the entire action.
+Each sale credits the agreed $RARE and returns the copy to inventory.
+Pipelines releases expired locks automatically. Anyone can call `expire`
+as a fallback. Expired keeps remain claimable. Use `credits({ contract,
+account })` and `withdraw({ contract })` for earnings, refunds and sellbacks.
 
 ## Inventory and reconciliation
 
@@ -208,5 +232,6 @@ PACKS_CONTRACTS_OUT=../pack-protocol/out npx vitest run test/e2e-live/sdk/packs.
 
 The test starts an isolated local chain, deploys the vault and exercises
 a failed auction, relaunch and 747 reservations gifted to another wallet.
-It checks one refund and two claim ranges covering all 700 filled units.
+It checks recipient refunds, recovery across two claim ranges covering all
+700 filled units, a mixed decision and a fully credit-funded reservation.
 It uses no remote RPC or wallet credentials.

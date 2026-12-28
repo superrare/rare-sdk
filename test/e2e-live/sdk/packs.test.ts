@@ -37,7 +37,7 @@ it.skipIf(!out)('creates, relaunches and claims a gifted collection in resumable
     const collector = privateKeyToAccount(generatePrivateKey());
     const artist = privateKeyToAccount(generatePrivateKey());
     const operator = privateKeyToAccount(generatePrivateKey());
-    for (const account of [collector, artist]) {
+    for (const account of [collector, artist, operator]) {
       await local.setBalance({ address: account.address, value: parseEther('10') });
     }
     const wallet = createWalletClient({ ...settings, account: artist });
@@ -71,14 +71,14 @@ it.skipIf(!out)('creates, relaunches and claims a gifted collection in resumable
     const floorPrice = parseEther('1');
     const launch = { contract, collection, floorPrice, startsAt: 0n };
     await expect(recipient.createDrop(launch)).rejects.toThrow();
-    const reserve = async (quantity: bigint) => {
-      const { dropId } = await seller.createDrop(launch);
-      expect((await inspect()).state).toBe(1);
+    const reserve = async (quantity: bigint, target = collection, credit = 0n) => {
+      const { dropId } = await seller.createDrop({ ...launch, collection: target });
+      expect((await seller.getCollection({ collection: target })).state).toBe(1);
       const { terms } = await seller.getDrop({ contract, dropId });
       const total = quantity * floorPrice * 5n;
       const message = {
-        payer: artist.address, recipient: collector.address, input, terms, dropId, quantity, route: 0n,
-        amountIn: total, minOut: total, maxRare: total, maximum: 0n,
+        payer: artist.address, recipient: credit ? artist.address : collector.address, input, terms, dropId, quantity, route: 0n,
+        credit, amountIn: total - credit, minOut: total - credit, maxRare: total, maximum: 0n,
         nonce: await seller.nonces({ contract, account: artist.address }),
         deadline: (await publicClient.getBlock()).timestamp + 120n,
       };
@@ -86,7 +86,8 @@ it.skipIf(!out)('creates, relaunches and claims a gifted collection in resumable
       const hash = await publicClient.readContract({ address: contract, abi: packsAbi, functionName: 'quoteDigest', args: [message, at, 0n] });
       const quoteSignature = concatHex([encodePacked(['uint64','uint64'], [at, 0n]), await operator.sign({ hash })]);
       const order = JSON.parse(JSON.stringify({ ...message, quoteSignature }, (_, v) => typeof v === 'bigint' ? String(v) : v)) as PackOrder;
-      await seller.approve({ contract, order });
+      const approval = await seller.approve({ contract, order });
+      if (credit === total) expect(approval).not.toHaveProperty('txHash');
       const { id } = await seller.buy({ contract, order });
       await local.increaseTime({ seconds: 60 });
       await local.mine({ blocks: 1 });
@@ -99,7 +100,8 @@ it.skipIf(!out)('creates, relaunches and claims a gifted collection in resumable
     const partial = await reserve(747n);
     expect((await inspect()).state).toBe(2);
     await expect(seller.createDrop(launch)).rejects.toThrow();
-    expect(await seller.claim(failed)).toMatchObject({ quantity: 0n, openingId: 0n, refund: floorPrice * 5n });
+    await expect(seller.claim(failed)).rejects.toThrow();
+    expect(await recipient.claim(failed)).toMatchObject({ quantity: 0n, openingId: 0n, refund: floorPrice * 5n });
     await expect(seller.claim(partial)).rejects.toThrow();
     const refund = floorPrice * (747n * 5n - 700n);
     const first = await recipient.claim(partial);
@@ -109,8 +111,30 @@ it.skipIf(!out)('creates, relaunches and claims a gifted collection in resumable
     expect(await seller.getReservation(partial)).toMatchObject({ claimed: true, requested: 700n });
     expect(await seller.pendingPrimary({ contract, dropId: 2n })).toBe(700n);
     expect(await seller.refunds({ contract })).toBe(0n);
-    expect(await seller.credits({ contract, account: artist.address })).toBe(refund + floorPrice * 75n);
+    expect(await seller.credits({ contract, account: artist.address })).toBe(floorPrice * 70n);
+    expect(await recipient.credits({ contract, account: collector.address })).toBe(refund + floorPrice * 5n);
+    expect(await recipient.recoverClaim({ ...partial, txHash: first.txHash })).toMatchObject({
+      quantity: 600n, recipient: collector.address, openingId: 1n, refund,
+    });
+    const picks = await Promise.all([1n, 2n].map(async id => {
+      const { commitment } = await publicClient.readContract({ address: contract, abi: packsAbi, functionName: 'getOpening', args: [id] });
+      return { id, commitment, dropId: 2n, tokenId: 1n };
+    }));
+    const hash = await wallet.writeContract({ account: operator, address: contract, abi: packsAbi, functionName: 'allocate', args: [picks] });
+    expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe('success');
+    const decisions = { contract, keepIds: [1n], sellIds: [2n] };
+    await expect(seller.decide(decisions)).rejects.toThrow();
+    expect(await recipient.decide(decisions)).toMatchObject({
+      kept: [{ openingId: 1n }], sold: [{ openingId: 2n, offer: floorPrice * 55n / 100n }],
+    });
+    await expect(recipient.decide(decisions)).rejects.toThrow();
     await expect(recipient.claim(partial)).rejects.toThrow();
+
+    const next = await seller.createCollection({ contract, name: 'Next', symbol: 'NXT', uris });
+    const funded = await reserve(1n, next.collection, floorPrice * 5n);
+    expect(await seller.credits({ contract, account: artist.address })).toBe(floorPrice * 65n);
+    expect(await seller.claim(funded)).toMatchObject({ quantity: 0n, refund: floorPrice * 5n });
+    expect(await seller.credits({ contract, account: artist.address })).toBe(floorPrice * 70n);
   } finally {
     node.kill();
   }

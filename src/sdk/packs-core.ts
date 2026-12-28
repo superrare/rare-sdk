@@ -5,7 +5,7 @@ import { resolveCurrency } from '../contracts/addresses.js';
 import { parseEventLogs, type Abi, type ContractEventName, type ContractEventArgsFromTopics } from 'viem';
 import type { TransactionResult } from './types/common.js';
 import { packsAbi } from '../contracts/abis/packs.js';
-import type { PackClaim, PackCreateCollectionParams, PackCreateDropParams, PackPlan, PackPlanParams, PackQuote, PackQuoteParams } from './types/packs.js';
+import type { PackClaim, PackDecideParams, PackDecision, PackCreateCollectionParams, PackCreateDropParams, PackPlan, PackPlanParams, PackQuote, PackQuoteParams } from './types/packs.js';
 
 const tiers = [
   { name: 'Common', slots: 80, percent: 55n },
@@ -119,20 +119,28 @@ export function quoteRequest(value: unknown) {
   const params = z.object({
     contract: nonzero, payer: nonzero, recipient: nonzero.optional(), route: z.union([z.literal(0), z.literal(1), z.literal(2)]),
     dropId: uint, quantity: positive, input: z.enum(['RARE','ETH','USDC']),
-    amountIn: positive.optional(), maxRare: positive.optional(), slippageBps: bps.optional(),
+    credit: uint.optional(), amountIn: uint.optional(), maxRare: positive.optional(), slippageBps: bps.optional(),
   }).parse(value);
   checkRoute(params.route, params.dropId, params.quantity, params.maxRare);
+  const credit = BigInt(params.credit ?? '0');
+  if (credit && params.recipient && !isAddressEqual(params.payer, params.recipient)) {
+    throw new Error('Credit can only be applied to a self-purchase.');
+  }
+  if (params.maxRare && (credit > BigInt(params.maxRare) || (credit === BigInt(params.maxRare) && params.input !== 'RARE'))) {
+    throw new Error('Invalid credit for this input and total.');
+  }
+  if (params.amountIn === '0' && (params.input !== 'RARE' || !credit)) throw new Error('Invalid wallet amount.');
   return params;
 }
 
 const orderSchema = z.object({
   payer: nonzero, recipient: nonzero, route: z.enum(['0','1','2']), dropId: uint, quantity: positive,
-  input: address, amountIn: positive, minOut: positive, maxRare: positive, maximum: uint,
+  input: address, amountIn: uint, minOut: uint, credit: uint, maxRare: positive, maximum: uint,
   quoteSignature: z.string().regex(/^0x[0-9a-fA-F]{162}$/).transform(v => v as Hex), terms: hash, nonce: uint, deadline: positive,
 });
 const quoteSchema = z.object({
   contract: nonzero, chainId: z.literal(sepolia.id), order: orderSchema, blockNumber: uint, unitPriceRare: positive,
-  expectedOut: positive, change: uint, priceImpactBps: bps, windowSeconds: z.int().positive(), refundTerms: z.string().min(1),
+  expectedOut: uint, change: uint, priceImpactBps: bps, windowSeconds: z.int().positive(), refundTerms: z.string().min(1),
   odds: z.array(z.object({
     dropId: positive, tier: z.int().min(0).max(3), copies: uint, total: positive, original: uint, offer: uint,
   })).min(1),
@@ -144,10 +152,13 @@ export function buildOrder(contract: Address, value: unknown, now: bigint) {
   if (isAddressEqual(packAddress(contract), recipient)) throw new Error('Vault cannot receive a pack.');
   checkRoute(Number(order.route), order.dropId, order.quantity, order.maxRare);
   if ((order.route === '0') !== (order.maximum === '0')) throw new Error('Invalid maximum liability.');
+  const credit = BigInt(order.credit);
+  const remainder = BigInt(order.maxRare) - credit;
+  if ((credit && !isAddressEqual(payer, recipient)) || remainder < 0n) throw new Error('Invalid credit or recipient.');
   if (![rare, usdc, zeroAddress].some(token => isAddressEqual(input, token)) ||
-      BigInt(order.minOut) < BigInt(order.maxRare) ||
-      (!isAddressEqual(input, rare) && (BigInt(order.amountIn) > maxUint128 || BigInt(order.minOut) > maxUint128)) ||
-      (isAddressEqual(input, rare) && (order.amountIn !== order.maxRare || order.minOut !== order.maxRare))) {
+      BigInt(order.minOut) < remainder ||
+      (!isAddressEqual(input, rare) && (!remainder || !BigInt(order.amountIn) || BigInt(order.amountIn) > maxUint128 || BigInt(order.minOut) > maxUint128)) ||
+      (isAddressEqual(input, rare) && (BigInt(order.amountIn) !== remainder || BigInt(order.minOut) !== remainder))) {
     throw new Error('Unsupported input or invalid RARE coverage.');
   }
   if (BigInt(order.deadline) <= now || BigInt(order.deadline) > now + 300n) {
@@ -156,7 +167,7 @@ export function buildOrder(contract: Address, value: unknown, now: bigint) {
   const message = {
     payer, recipient, route: BigInt(order.route), dropId: BigInt(order.dropId), quantity: BigInt(order.quantity), input,
     amountIn: BigInt(order.amountIn), minOut: BigInt(order.minOut), maxRare: BigInt(order.maxRare), maximum: BigInt(order.maximum), terms,
-    nonce: BigInt(order.nonce), deadline: BigInt(order.deadline),
+    nonce: BigInt(order.nonce), deadline: BigInt(order.deadline), credit,
   };
   const typedData = {
     domain: { name: 'SuperRare Packs', version: '2', chainId: sepolia.id, verifyingContract: packAddress(contract) },
@@ -166,7 +177,7 @@ export function buildOrder(contract: Address, value: unknown, now: bigint) {
       { name: 'route', type: 'uint256' }, { name: 'dropId', type: 'uint256' }, { name: 'quantity', type: 'uint256' },
       { name: 'input', type: 'address' }, { name: 'amountIn', type: 'uint256' }, { name: 'minOut', type: 'uint256' },
       { name: 'maxRare', type: 'uint256' }, { name: 'maximum', type: 'uint256' }, { name: 'terms', type: 'bytes32' }, { name: 'nonce', type: 'uint256' },
-      { name: 'deadline', type: 'uint256' },
+      { name: 'deadline', type: 'uint256' }, { name: 'credit', type: 'uint256' },
     ] },
     message,
   } as const;
@@ -184,9 +195,10 @@ export function verifyQuote(contract: Address, value: unknown, now: bigint, requ
   const { order, odds } = quote;
   const { typedData: { message } } = buildOrder(contract, order, now);
   const expected = BigInt(quote.expectedOut);
+  const remainder = message.maxRare - message.credit;
   const sale = BigInt(quote.unitPriceRare) * message.quantity;
-  if (!isAddressEqual(contract, quote.contract) || expected - message.maxRare !== BigInt(quote.change) ||
-      expected < message.minOut || (isAddressEqual(order.input, rare) && expected !== message.maxRare) ||
+  if (!isAddressEqual(contract, quote.contract) || expected - remainder !== BigInt(quote.change) ||
+      expected < message.minOut || (isAddressEqual(order.input, rare) && expected !== remainder) ||
       (message.route === 0n ? sale > message.maxRare : sale !== message.maxRare)) {
     throw new Error('Quote contract or RARE totals do not match the order.');
   }
@@ -210,7 +222,7 @@ export function verifyQuote(contract: Address, value: unknown, now: bigint, requ
     const minimum = expected * BigInt(10000 - (request.slippageBps ?? 100)) / 10000n;
     if (!isAddressEqual(request.payer, order.payer) || !isAddressEqual(request.recipient ?? request.payer, order.recipient) ||
         !isAddressEqual(resolveCurrency(request.input, 'sepolia'), order.input) || String(request.route) !== order.route ||
-        request.dropId !== order.dropId || request.quantity !== order.quantity || message.minOut < minimum ||
+        request.dropId !== order.dropId || request.quantity !== order.quantity || (request.credit ?? '0') !== order.credit || message.minOut < minimum ||
         (request.maxRare ?? String(sale)) !== order.maxRare || (request.amountIn ?? order.amountIn) !== order.amountIn) {
       throw new Error('Rare API order differs from the requested purchase.');
     }
@@ -258,7 +270,7 @@ export function parseClaim(contract: Address, reservationId: bigint, tx: Transac
   const openingId = range?.openingId ?? 0n;
   if (claimed.reservationId !== reservationId ||
       ranges.length !== (claimed.quantity ? 1 : 0) ||
-      (range && (!openingId || range.route !== 0n || range.quantity !== claimed.quantity)) ||
+      (range && (!openingId || range.route !== 0n || range.quantity !== claimed.quantity || !isAddressEqual(range.collector, claimed.recipient))) ||
       BigInt(commits.length) !== claimed.quantity ||
       commits.some(({ args }, i) => args.openingId !== openingId + BigInt(i))) {
     throw new Error(`Unexpected claim for reservation ${reservationId} at ${contract} in ${tx.txHash}.`);
@@ -266,7 +278,38 @@ export function parseClaim(contract: Address, reservationId: bigint, tx: Transac
   return { ...claimed, openingId };
 }
 
-const marketSchema = quoteSchema.pick({ contract: true, unitPriceRare: true, odds: true, windowSeconds: true, priceImpactBps: true, change: true }).extend({ revision: uint, amountIn: positive, minOut: positive });
+export function planDecision({ keepIds, sellIds }: PackDecideParams) {
+  const ids = [...keepIds, ...sellIds];
+  if (!ids.length || ids.length > 50 || new Set(ids).size !== ids.length) {
+    throw new Error('Choose 1–50 distinct opening IDs.');
+  }
+  ids.forEach(id => packUint(id, 'openingId'));
+  return [[...keepIds], [...sellIds]] as const;
+}
+
+export function parseDecision({ contract, keepIds, sellIds }: PackDecideParams, tx: TransactionResult): PackDecision {
+  const logs = tx.receipt.logs.filter(log => isAddressEqual(log.address, contract));
+  const kept = parseEventLogs({ abi: packsAbi, logs, eventName: 'Kept' }).map(log => log.args);
+  const sold = parseEventLogs({ abi: packsAbi, logs, eventName: 'SoldBack' }).map(log => log.args);
+  if (kept.length !== keepIds.length || sold.length !== sellIds.length ||
+      kept.some((event, index) => event.openingId !== keepIds[index]) ||
+      sold.some((event, index) => event.openingId !== sellIds[index])) {
+    throw new Error(`Unexpected decisions in ${tx.txHash}.`);
+  }
+  return { ...tx, kept, sold };
+}
+
+export function marketRequest(params: unknown) {
+  const body = z.object({
+    input: z.enum(['RARE', 'ETH', 'USDC']).optional(), auction: z.boolean().optional(),
+    credit: uint.default('0'), payer: nonzero.optional(), quantity: positive.default('1'), dropId: uint,
+  }).parse(params);
+  checkRoute(body.auction ? 0 : body.dropId === '0' ? 2 : 1, body.dropId, body.quantity);
+  if (!body.payer && body.credit !== '0') throw new Error('Market credit requires a payer.');
+  return body;
+}
+
+const marketSchema = quoteSchema.pick({ contract: true, unitPriceRare: true, odds: true, windowSeconds: true, priceImpactBps: true, change: true }).extend({ revision: uint, amountIn: uint, minOut: uint, maxRare: positive, credit: uint, quantity: positive });
 const progressInput = z.object({ openingId: positive, payment: hash.optional() });
 const progressSchema = z.union([
   z.strictObject({ openingId: positive, state: z.enum(['confirming', 'allocating', 'settling']) }),
@@ -282,6 +325,16 @@ export function parseProgressInput(value: unknown) {
   return progressInput.parse(value);
 }
 
-export function parseMarket(value: unknown) {
-  return marketSchema.parse(value);
+export function parseMarket(value: unknown, request: ReturnType<typeof marketRequest>) {
+  const market = marketSchema.parse(value);
+  const due = BigInt(market.unitPriceRare) * BigInt(request.quantity);
+  const remainder = due - BigInt(request.credit);
+  const direct = (request.input ?? 'RARE') === 'RARE';
+  if (market.quantity !== request.quantity || market.credit !== request.credit || BigInt(market.maxRare) !== due ||
+      remainder < 0n || BigInt(market.minOut) < remainder ||
+      (direct ? BigInt(market.amountIn) !== remainder || market.minOut !== market.amountIn || market.change !== '0'
+        : !remainder || !BigInt(market.amountIn))) {
+    throw new Error('Unexpected market payment amounts.');
+  }
+  return market;
 }
