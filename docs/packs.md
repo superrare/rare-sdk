@@ -106,14 +106,13 @@ For RARE or USDC first call `packs.approve(checkout)` if necessary. This
 checks nonce, digest, sale terms, token, balance and allowance. It skips an
 already sufficient approval and otherwise approves the exact input to the
 vault. An approval persists independently if a later purchase fails. Inspect
-the returned spender and allowance before retrying. Use `buy` for direct
-checkout or `relay` for a signed ERC-20 order, once per purchase.
+the returned spender and allowance before retrying. Use `buy` once per purchase.
 
-The SDK constructs EIP-712 data locally, checks the Sepolia vault digest,
-simulates payment and verifies the signature before sending it to
-`POST /v1/packs/relay`. It checks the receipt and the vault's purchase
-event. The relayer supports EOA signatures. A quote or allowance alone
-cannot authorize a purchase. If the result is uncertain, check the payer's
+The payer submits the purchase from their wallet and pays Sepolia gas,
+including when credit covers the entire price. The SDK checks the operator
+signature and vault digest, simulates the payment, then verifies the
+receipt and purchase event. Pipelines sponsors the subsequent allocation.
+If the result is uncertain, check the payer's
 `nonces` and look up `Purchased` by payer and original nonce before retrying.
 Do not request a fresh order until the original is accounted for.
 

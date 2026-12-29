@@ -1,15 +1,14 @@
-import type { Hex } from 'viem';
 import type { ApiClient } from '../data-access/client.js';
 import { getPacksAddress } from '../contracts/addresses.js';
-import { parseMarket, marketRequest, parseProgressInput, parseProgress, packAddress, parsePlanParams, planPacks, quoteRequest, transactionHash, verifyPlan, verifyQuote } from './packs-core.js';
-import type { PackOrder, PackPlanningNamespace } from './types/packs.js';
+import { parseMarket, marketRequest, parseProgressInput, parseProgress, packAddress, parsePlanParams, planPacks, quoteRequest, verifyPlan, verifyQuote } from './packs-core.js';
+import type { PackPlanningNamespace } from './types/packs.js';
 
 export function nowSeconds() {
   return BigInt(Math.floor(Date.now() / 1000));
 }
 
-export function createPacksApi(client: ApiClient) {
-  const planning: PackPlanningNamespace = {
+export function createPacksApi(client: ApiClient): PackPlanningNamespace {
+  return {
     plan: planPacks,
     async market(params) {
       const contract = packAddress(params.contract);
@@ -40,12 +39,5 @@ export function createPacksApi(client: ApiClient) {
       return verifyQuote(contract, data?.data, nowSeconds(), request);
     },
     parseQuote: ({ contract, quote }) => verifyQuote(contract, quote, nowSeconds()),
-  };
-  return {
-    planning,
-    async relay(order: PackOrder, signature: Hex) {
-      const { data } = await client.POST('/v1/packs/relay', { body: { order, signature } });
-      return transactionHash(data?.data.hash);
-    },
   };
 }

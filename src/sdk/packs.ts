@@ -1,4 +1,4 @@
-import { erc20Abi, recoverAddress, sliceHex, hexToBigInt, hashTypedData, isAddressEqual, verifyTypedData, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
+import { erc20Abi, recoverAddress, sliceHex, hexToBigInt, hashTypedData, isAddressEqual, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
 import { packsAbi as abi, packCollectionAbi } from '../contracts/abis/packs.js';
 import { waitForAllocation } from './packs-wait-shell.js';
@@ -91,10 +91,10 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
     return { ...params, ...tx, allowance: observed };
   }
 
-  async function preflight({ contract, order }: PackPurchaseParams, direct = false) {
+  async function preflight({ contract, order }: PackPurchaseParams, action: 'approve' | 'buy') {
     const vault = target(contract);
     const plan = buildOrder(contract, order, nowSeconds());
-    if (!direct && plan.value) throw new Error('Use buy for native ETH. Only ERC20 inputs can be approved or relayed.');
+    if (action === 'approve' && plan.value) throw new Error('Use buy for native ETH. Only ERC-20 inputs can be approved.');
     const { message } = plan.typedData;
     const signer = await wallet();
     if (!isAddressEqual(message.payer, signer.accountAddress)) throw new Error('Packs order payer must be the selected wallet.');
@@ -136,22 +136,14 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
       const cursor = await rpc.readContract({ ...vault, functionName: 'capacityCursor', args: [message.dropId] });
       if (!available || cursor >= limit) throw new Error('Stale repack capacity. Request a new quote.');
     }
-    return { ...plan, signer, vault };
+    return plan;
   }
 
-  async function purchase(params: PackPurchaseParams, relay: boolean) {
+  async function buy(params: PackPurchaseParams) {
     const { contract } = params;
-    const { order, typedData, value, signer, vault } = await preflight(params, !relay);
+    const { order, typedData, value } = await preflight(params, 'buy');
     const { message } = typedData;
-    const submit = async () => {
-      if (!relay) return send(contract, { functionName: 'buy', args: [message, order.quoteSignature, '0x'], value });
-      const { account, walletClient } = signer;
-      await rpc.simulateContract({ ...vault, functionName: 'buy', args: [message, order.quoteSignature, '0x'], value, account, chain: sepolia });
-      const signature = await walletClient.signTypedData({ ...typedData, account });
-      if (!await verifyTypedData({ ...typedData, signature, address: message.payer })) throw new Error('Invalid order signature.');
-      return confirmed(contract, await api.relay(order, signature), 'relay');
-    };
-    const tx = await submit();
+    const tx = await send(contract, { functionName: 'buy', args: [message, order.quoteSignature, '0x'], value });
     const result = parsePackEvent(abi, contract, tx, ['Purchased']);
     if (!isAddressEqual(result.payer, message.payer) || result.nonce !== message.nonce || result.route !== message.route ||
         result.due !== message.maxRare || result.due - message.credit + result.change < message.minOut) {
@@ -161,18 +153,17 @@ export function createPacksNamespace(config: RareClientConfig, api: ReturnType<t
   }
 
   return {
-    ...api.planning,
+    ...api,
     async quote(params) {
       target(params.contract);
-      return api.planning.quote(params);
+      return api.quote(params);
     },
     async approve(params) {
-      const { typedData: { message } } = await preflight(params);
+      const { typedData: { message } } = await preflight(params, 'approve');
       return approve(params.contract, message.input, message.amountIn);
     },
     approveFunds: ({ contract, amount }) => approve(contract, rare, packUint(amount, 'amount')),
-    buy: params => purchase(params, false),
-    relay: params => purchase(params, true),
+    buy,
     async getCollection({ collection }) {
       const token = { ...target(collection), abi: packCollectionAbi, blockNumber: await rpc.getBlockNumber({ cacheTime: 0 }) };
       const [owner, state, maxSupply, name, symbol] = await Promise.all([

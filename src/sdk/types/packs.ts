@@ -180,7 +180,6 @@ export type PacksNamespace = PackPlanningNamespace & {
   approveFunds: (params: Funds) => Promise<PackApproval>;
   fund: Write<Funds, 'Funded'>;
   buy: Write<PackPurchaseParams, 'Purchased'>;
-  relay: Write<PackPurchaseParams, 'Purchased'>;
   settle: Write<PackDropParams, 'Settled'>;
   claim: (params: PackReservationParams) => Promise<PackClaim>;
   recoverClaim: (params: PackReservationParams & { txHash: Hex }) => Promise<PackClaim>;

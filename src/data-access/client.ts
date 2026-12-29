@@ -1,5 +1,4 @@
-import type { Hex } from 'viem';
-import type { PackMarketParams, PackMarket, PackProgressParams, PackProgress, PackPlanParams, PackPlan, PackQuoteParams, PackQuote, PackOrder } from '../sdk/types/packs.js';
+import type { PackMarketParams, PackMarket, PackProgressParams, PackProgress, PackPlanParams, PackPlan, PackQuoteParams, PackQuote } from '../sdk/types/packs.js';
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.js';
 import type { paths as CartPaths } from './cart-schema.js';
@@ -19,7 +18,6 @@ type ApiPaths = paths & CommercePaths & {
   '/v1/packs/progress': PackPost<PackProgressParams, PackProgress>;
   '/v1/packs/plan': PackPost<PackPlanParams, PackPlan>;
   '/v1/packs/quote': PackPost<Omit<PackQuoteParams, 'contract'>, PackQuote>;
-  '/v1/packs/relay': PackPost<{ order: PackOrder; signature: Hex }, { hash: Hex }>;
 };
 
 const errorMiddleware: Middleware = {

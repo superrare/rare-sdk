@@ -92,7 +92,8 @@ describe('package exports', () => {
       transport: http(),
     });
     const rare = root.createRareClient({ publicClient });
-    expect(rare.packs.relay).toBeTypeOf('function');
+    expect(rare.packs.buy).toBeTypeOf('function');
+    expect(rare.packs).not.toHaveProperty('relay');
     expect(rare.packs.waitForReveal).toBeTypeOf('function');
     expect(rare.packs.createCollection).toBeTypeOf('function');
     expect(rare.packs.getCollection).toBeTypeOf('function');
