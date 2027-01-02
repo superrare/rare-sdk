@@ -3,6 +3,10 @@
 Use Sepolia test assets only. Import `getPacksAddress` and `packsAbi` from
 `@rareprotocol/rare-sdk/contracts` for independent contract access.
 
+## Discover drops
+
+Call `rare.packs.listDrops({ page: 1, perPage: 20 })` for confirmed Sepolia launches, newest first. Each record is an auction ID. Reusing an empty collection after a refund produces a new ID. An `auction` has no indexed settlement yet. A `funded` drop issued artwork and a `refunded` drop issued none. Check `market` for current availability and prices.
+
 ## Artist setup
 
 A full hundred has 80 Common, 15 Uncommon, four Rare and one unique Super

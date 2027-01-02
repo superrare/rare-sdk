@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, hashTypedData, maxUint128, zeroAddress, zeroHash, type TransactionReceipt } from 'viem';
 import { getPacksAddress, packsAbi } from '../src/sdk/contracts.js';
-import { marketRequest, parseMarket, planDecision, offerTerms, buildOrder, parseClaim, planCollection, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
+import { parseDropPage, parseDropQuery, marketRequest, parseMarket, planDecision, offerTerms, buildOrder, parseClaim, planCollection, planDrop, planPacks, quoteRequest, rare, usdc, verifyPlan, verifyQuote } from '../src/sdk/packs-core.js';
 
 const contract = '0x1000000000000000000000000000000000000000';
 const payer = '0x2000000000000000000000000000000000000000';
@@ -235,4 +235,12 @@ it('rejects a leaked pick before confirmation', async () => {
     expect(() => parseProgress({ state, openingId: '1', tokenId: '3' })).toThrow();
     expect(parseProgress({ state, openingId: '1' })).toEqual({ state, openingId: '1' });
   }
+});
+
+it('checks indexed drop identifiers and bounded page sizes', () => {
+  const drop = { dropId: '5', artist: payer, maxSupply: '300', startsAt: '1000', status: 'funded' };
+  const pagination = { page: 1, perPage: 20, totalCount: 1, totalPages: 1 };
+  expect(parseDropPage({ data: [drop], pagination }).data).toEqual([drop]);
+  expect(() => parseDropPage({ data: [{ ...drop, dropId: '0' }], pagination })).toThrow();
+  expect(() => parseDropQuery({ perPage: 101 })).toThrow();
 });

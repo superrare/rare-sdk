@@ -22,6 +22,19 @@ const uint = z.string().regex(/^(0|[1-9][0-9]{0,77})$/, { abort: true }).refine(
 const positive = uint.refine(s => s !== '0');
 const address = z.string().refine(s => isAddress(s)).transform(s => getAddress(s));
 const nonzero = address.refine(a => !isAddressEqual(a, zeroAddress));
+const packDropQuery = z.object({
+  page: z.int().positive().optional(), perPage: z.int().min(1).max(100).optional(),
+});
+const packDropPage = z.object({
+  data: z.array(z.object({
+    dropId: positive, artist: nonzero, maxSupply: positive, startsAt: uint,
+    status: z.enum(['auction', 'funded', 'refunded']),
+  })).max(100),
+  pagination: z.object({
+    page: z.int().positive(), perPage: z.int().positive().max(100),
+    totalCount: z.int().nonnegative(), totalPages: z.int().nonnegative(),
+  }),
+});
 const hash = z.string().regex(/^0x[0-9a-fA-F]{64}$/).transform(s => s as Hex);
 const bps = z.int().min(0).max(10000);
 function validateCounts(values: number[]) {
@@ -316,6 +329,14 @@ const progressSchema = z.union([
   z.strictObject({ openingId: positive, state: z.literal('confirmed'), commitment: hash, settlement: hash,
     dropId: positive, tokenId: positive, collector: nonzero, offer: uint, price: uint, expiresAt: positive, status: z.int().min(2).max(5) }),
 ]);
+
+export function parseDropQuery(value: unknown) {
+  return packDropQuery.parse(value);
+}
+
+export function parseDropPage(value: unknown) {
+  return packDropPage.parse(value);
+}
 
 export function parseProgress(value: unknown) {
   return progressSchema.parse(value);

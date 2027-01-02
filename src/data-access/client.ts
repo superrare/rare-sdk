@@ -1,4 +1,4 @@
-import type { PackMarketParams, PackMarket, PackProgressParams, PackProgress, PackPlanParams, PackPlan, PackQuoteParams, PackQuote } from '../sdk/types/packs.js';
+import type { PackDropPage, PackDropQuery, PackMarketParams, PackMarket, PackProgressParams, PackProgress, PackPlanParams, PackPlan, PackQuoteParams, PackQuote } from '../sdk/types/packs.js';
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from './schema.js';
 import type { paths as CartPaths } from './cart-schema.js';
@@ -14,6 +14,12 @@ type PackPost<Input, Output> = {
   };
 };
 type ApiPaths = paths & CommercePaths & {
+  '/v1/packs/drops': {
+    get: {
+      parameters: { query: PackDropQuery };
+      responses: { 200: { content: { 'application/json': PackDropPage } } };
+    };
+  };
   '/v1/packs/market': PackPost<Omit<PackMarketParams, 'contract'>, PackMarket>;
   '/v1/packs/progress': PackPost<PackProgressParams, PackProgress>;
   '/v1/packs/plan': PackPost<PackPlanParams, PackPlan>;

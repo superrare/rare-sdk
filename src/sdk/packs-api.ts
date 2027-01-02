@@ -1,6 +1,6 @@
 import type { ApiClient } from '../data-access/client.js';
 import { getPacksAddress } from '../contracts/addresses.js';
-import { parseMarket, marketRequest, parseProgressInput, parseProgress, packAddress, parsePlanParams, planPacks, quoteRequest, verifyPlan, verifyQuote } from './packs-core.js';
+import { parseDropPage, parseDropQuery, parseMarket, marketRequest, parseProgressInput, parseProgress, packAddress, parsePlanParams, planPacks, quoteRequest, verifyPlan, verifyQuote } from './packs-core.js';
 import type { PackPlanningNamespace } from './types/packs.js';
 
 export function nowSeconds() {
@@ -10,6 +10,11 @@ export function nowSeconds() {
 export function createPacksApi(client: ApiClient): PackPlanningNamespace {
   return {
     plan: planPacks,
+    async listDrops(params = {}) {
+      const query = parseDropQuery(params);
+      const { data } = await client.GET('/v1/packs/drops', { params: { query } });
+      return parseDropPage(data);
+    },
     async market(params) {
       const contract = packAddress(params.contract);
       const body = marketRequest(params);

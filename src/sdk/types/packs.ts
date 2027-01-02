@@ -90,7 +90,13 @@ export type PackProgress = { openingId: string } & (
   | { state: 'confirmed'; commitment: Hex; settlement: Hex; dropId: string; tokenId: string;
       collector: Address; offer: string; price: string; expiresAt: string; status: number }
 );
+export type PackDropPage = {
+  data: { dropId: string; artist: Address; maxSupply: string; startsAt: string; status: 'auction' | 'funded' | 'refunded' }[];
+  pagination: { page: number; perPage: number; totalCount: number; totalPages: number };
+};
+export type PackDropQuery = { page?: number; perPage?: number };
 export type PackPlanningNamespace = {
+  listDrops: (params?: PackDropQuery) => Promise<PackDropPage>;
   market: (params: PackMarketParams) => Promise<PackMarket>;
   progress: (params: PackContractParams & PackProgressParams) => Promise<PackProgress>;
   plan: (params: PackPlanParams) => PackPlan;
