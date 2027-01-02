@@ -38,6 +38,7 @@ describe('package exports', () => {
     expect(typeof root.RareAuthError).toBe('function');
     expect(client.createRareClient).toBe(root.createRareClient);
     expect(typeof root.MinterApprovalRequiredError).toBe('function');
+    expect(contracts.packsAbi).toContainEqual(expect.objectContaining({ name: 'buy', stateMutability: 'payable' }));
     expect(typeof contracts.getContractAddresses).toBe('function');
     expect(typeof utils.getCurvePresetDefinition).toBe('function');
     expect(typeof utils.parseCurveConfig).toBe('function');
@@ -90,7 +91,19 @@ describe('package exports', () => {
       chain: sepolia,
       transport: http(),
     });
-    expect(() => root.createRareClient({ publicClient })).not.toThrow();
+    const rare = root.createRareClient({ publicClient });
+    expect(rare.packs.buy).toBeTypeOf('function');
+    expect(rare.packs).not.toHaveProperty('relay');
+    expect(rare.packs.waitForReveal).toBeTypeOf('function');
+    expect(rare.packs.createCollection).toBeTypeOf('function');
+    expect(rare.packs.getCollection).toBeTypeOf('function');
+    expect(rare.packs.createDrop).toBeTypeOf('function');
+    expect(rare.packs.claim).toBeTypeOf('function');
+    expect(rare.packs.decide).toBeTypeOf('function');
+    expect(rare.packs.recoverClaim).toBeTypeOf('function');
+    for (const removed of ['keep', 'sellBack', 'sellBackBatch', 'openPack', 'openBatch', 'unopened']) {
+      expect(rare.packs).not.toHaveProperty(removed);
+    }
   });
 
   it('exposes package.json for tooling', () => {

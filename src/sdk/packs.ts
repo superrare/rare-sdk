@@ -1,0 +1,260 @@
+import { erc20Abi, recoverAddress, sliceHex, hexToBigInt, hashTypedData, isAddressEqual, type Abi, type Address, type ContractEventName, type ContractFunctionArgs, type ContractFunctionName, type Hex } from 'viem';
+import { sepolia } from 'viem/chains';
+import { packsAbi as abi, packCollectionAbi } from '../contracts/abis/packs.js';
+import { waitForAllocation } from './packs-wait-shell.js';
+import { requireWallet } from './wallet-shell.js';
+import { packAddress, packUint, parsePackEvent, parseClaim, transactionHash, planDecision, parseDecision, buildOrder, planCollection, planDrop, rare, usdc } from './packs-core.js';
+import { nowSeconds, type createPacksApi } from './packs-api.js';
+import { waitForSuccessfulTransactionReceipt } from './transaction-receipt.js';
+import type { RareClientConfig } from './types/client.js';
+import type { PackPurchaseParams, PacksNamespace } from './types/packs.js';
+
+const drop = (id: bigint) => packUint(id, 'dropId');
+const pool = (id: bigint) => packUint(id, 'dropId', 0n);
+const opening = (id: bigint) => packUint(id, 'openingId');
+const reservation = (id: bigint) => packUint(id, 'reservationId');
+
+type PackCall<A extends Abi> = {
+  [K in ContractFunctionName<A, 'nonpayable' | 'payable'>]: {
+    functionName: K;
+    args: ContractFunctionArgs<A, 'nonpayable' | 'payable', K> & readonly unknown[];
+  } & (K extends ContractFunctionName<A, 'payable'> ? { value: bigint } : { value?: never })
+}[ContractFunctionName<A, 'nonpayable' | 'payable'>];
+
+export function createPackContract<A extends Abi>(config: RareClientConfig, abi: A) {
+  const { publicClient } = config;
+
+  function target(contract: Address) {
+    if (publicClient.chain?.id !== sepolia.id) throw new Error('Packs requires Ethereum Sepolia.');
+    return { address: packAddress(contract), abi };
+  }
+
+  async function wallet() {
+    const context = requireWallet(config);
+    const { walletClient } = context;
+    if ((walletClient.chain && walletClient.chain.id !== sepolia.id) ||
+        await publicClient.getChainId() !== sepolia.id || await walletClient.getChainId() !== sepolia.id) {
+      throw new Error('Both RPC and wallet must be on Ethereum Sepolia for Packs.');
+    }
+    return context;
+  }
+
+  async function send(contract: Address, call: PackCall<A>) {
+    const { address, abi } = target(contract);
+    const { walletClient, account } = await wallet();
+    // Solidity methods with no return value can simulate successfully at an empty address.
+    if (!await publicClient.getCode({ address })) throw new Error(`No Packs contract at ${address}.`);
+    const { request } = await publicClient.simulateContract({ address, abi: abi as Abi, ...call, account, chain: sepolia });
+    const txHash = await walletClient.writeContract(request);
+    const receipt = await waitForSuccessfulTransactionReceipt(publicClient, {
+      txHash, operation: call.functionName, marketplace: address,
+    });
+    return { txHash, receipt };
+  }
+
+  async function write<E extends ContractEventName<A>>(contract: Address, call: PackCall<A>, ...events: E[]) {
+    return parsePackEvent(abi, contract, await send(contract, call), events);
+  }
+
+  return { target, send, write, wallet };
+}
+
+export function createPacksNamespace(config: RareClientConfig, api: ReturnType<typeof createPacksApi>): PacksNamespace {
+  const { publicClient: rpc } = config;
+  const { target, send, write, wallet } = createPackContract(config, abi);
+
+  async function confirmed(contract: Address, txHash: Hex, operation: string) {
+    const receipt = await waitForSuccessfulTransactionReceipt(rpc, { txHash, operation, marketplace: contract });
+    return { txHash, receipt };
+  }
+
+  async function approve(contract: Address, token: Address, amount: bigint) {
+    const vault = target(contract);
+    const { account, accountAddress, walletClient } = await wallet();
+    const asset = { address: token, abi: erc20Abi };
+    const allowance = () => rpc.readContract({ ...asset, functionName: 'allowance', args: [accountAddress, contract] });
+    // A purchase cannot simulate before the token allowance exists.
+    const [currency, balance, prior] = await Promise.all([
+      rpc.readContract({ ...vault, functionName: isAddressEqual(token, rare) ? 'rare' : 'usdc' }),
+      rpc.readContract({ ...asset, functionName: 'balanceOf', args: [accountAddress] }), allowance(),
+    ]);
+    if (!isAddressEqual(currency, token) || balance < amount) throw new Error('Unexpected currency or insufficient token balance.');
+    const params = { token, spender: contract };
+    if (prior >= amount) return { ...params, allowance: prior };
+    const { request, result } = await rpc.simulateContract({
+      ...asset, functionName: 'approve', args: [contract, amount], account, chain: sepolia,
+    });
+    if (!result) throw new Error('Packs token approval rejected.');
+    const tx = await confirmed(contract, await walletClient.writeContract(request), 'approve');
+    const observed = await allowance();
+    if (observed < amount) throw new Error(`Missing allowance of ${token} for ${contract} after ${tx.txHash}.`);
+    return { ...params, ...tx, allowance: observed };
+  }
+
+  async function preflight({ contract, order }: PackPurchaseParams, action: 'approve' | 'buy') {
+    const vault = target(contract);
+    const plan = buildOrder(contract, order, nowSeconds());
+    if (action === 'approve' && plan.value) throw new Error('Use buy for native ETH. Only ERC-20 inputs can be approved.');
+    const { message } = plan.typedData;
+    const signer = await wallet();
+    if (!isAddressEqual(message.payer, signer.accountAddress)) throw new Error('Packs order payer must be the selected wallet.');
+    const proof = plan.order.quoteSignature;
+    const at = hexToBigInt(sliceHex(proof, 0, 8));
+    const limit = hexToBigInt(sliceHex(proof, 8, 16));
+    const [nonce, digest, token, operator, hash] = await Promise.all([
+      rpc.readContract({ ...vault, functionName: 'nonces', args: [message.payer] }),
+      rpc.readContract({ ...vault, functionName: 'orderDigest', args: [message] }),
+      rpc.readContract({ ...vault, functionName: 'rare' }),
+      rpc.readContract({ ...vault, functionName: 'operator' }),
+      rpc.readContract({ ...vault, functionName: 'quoteDigest', args: [message, at, limit] }),
+    ]);
+    if (!isAddressEqual(await recoverAddress({ hash, signature: sliceHex(proof, 16) }), operator)) {
+      throw new Error('Invalid operator quote.');
+    }
+    if (nonce !== message.nonce || hashTypedData(plan.typedData) !== digest || !isAddressEqual(token, rare)) {
+      throw new Error('Packs order nonce, digest or vault currency mismatch.');
+    }
+    if (isAddressEqual(message.input, usdc) && !isAddressEqual(await rpc.readContract({ ...vault, functionName: 'usdc' }), usdc)) {
+      throw new Error('Unexpected USDC deployment.');
+    }
+    if (message.credit && message.credit > await rpc.readContract({ ...vault, functionName: 'credits', args: [message.payer] })) {
+      throw new Error('Insufficient available Packs credit.');
+    }
+    if (message.route === 0n) {
+      const args = [message.dropId] as const;
+      const [d, price, duration, block] = await Promise.all([
+        rpc.readContract({ ...vault, functionName: 'getDrop', args }),
+        rpc.readContract({ ...vault, functionName: 'currentPrice', args }),
+        rpc.readContract({ ...vault, functionName: 'duration' }),
+        rpc.getBlock(),
+      ]);
+      if (d.terms !== message.terms || d.settled || block.timestamp < d.startsAt || block.timestamp >= d.startsAt + duration ||
+          message.quantity + d.reserved > d.maxSupply || message.maxRare < price * message.quantity ||
+          message.maxRare > 5n * d.floorPrice * message.quantity) throw new Error('Invalid or stale auction terms.');
+    } else {
+      const available = await rpc.readContract({ ...vault, functionName: 'available', args: [message.dropId] });
+      const cursor = await rpc.readContract({ ...vault, functionName: 'capacityCursor', args: [message.dropId] });
+      if (!available || cursor >= limit) throw new Error('Stale repack capacity. Request a new quote.');
+    }
+    return plan;
+  }
+
+  async function buy(params: PackPurchaseParams) {
+    const { contract } = params;
+    const { order, typedData, value } = await preflight(params, 'buy');
+    const { message } = typedData;
+    const tx = await send(contract, { functionName: 'buy', args: [message, order.quoteSignature, '0x'], value });
+    const result = parsePackEvent(abi, contract, tx, ['Purchased']);
+    if (!isAddressEqual(result.payer, message.payer) || result.nonce !== message.nonce || result.route !== message.route ||
+        result.due !== message.maxRare || result.due - message.credit + result.change < message.minOut) {
+      throw new Error(`Unexpected purchase in ${tx.txHash}.`);
+    }
+    return result;
+  }
+
+  return {
+    ...api,
+    async quote(params) {
+      target(params.contract);
+      return api.quote(params);
+    },
+    async approve(params) {
+      const { typedData: { message } } = await preflight(params, 'approve');
+      return approve(params.contract, message.input, message.amountIn);
+    },
+    approveFunds: ({ contract, amount }) => approve(contract, rare, packUint(amount, 'amount')),
+    buy,
+    async getCollection({ collection }) {
+      const token = { ...target(collection), abi: packCollectionAbi, blockNumber: await rpc.getBlockNumber({ cacheTime: 0 }) };
+      const [owner, state, maxSupply, name, symbol] = await Promise.all([
+        rpc.readContract({ ...token, functionName: 'owner' }),
+        rpc.readContract({ ...token, functionName: 'state' }),
+        rpc.readContract({ ...token, functionName: 'maxSupply' }),
+        rpc.readContract({ ...token, functionName: 'name' }),
+        rpc.readContract({ ...token, functionName: 'symbol' }),
+      ]);
+      return { owner, state, maxSupply, name, symbol };
+    },
+    createCollection: params => write(params.contract, {
+      functionName: 'createCollection', args: planCollection(params),
+    }, 'CollectionCreated'),
+    createDrop: params => write(params.contract, { functionName: 'createDrop', args: planDrop(params) }, 'DropCreated'),
+    settle: ({ contract, dropId }) => write(contract, { functionName: 'settle', args: [drop(dropId)] }, 'Settled'),
+    async claim({ contract, reservationId }) {
+      const tx = await send(contract, { functionName: 'claim', args: [reservation(reservationId)] });
+      return parseClaim(contract, reservationId, tx);
+    },
+    async recoverClaim({ contract, reservationId, txHash }) {
+      const { address } = target(contract);
+      const id = reservation(reservationId);
+      return parseClaim(address, id, await confirmed(address, transactionHash(txHash), 'claim'));
+    },
+    expire: ({ contract, openingId }) => write(contract, { functionName: 'expire', args: [opening(openingId)] }, 'Expired'),
+    withdraw: ({ contract }) => write(contract, { functionName: 'withdraw', args: [] }, 'Withdrawn'),
+    fund: ({ contract, amount }) => write(contract, { functionName: 'fund', args: [packUint(amount, 'amount')] }, 'Funded'),
+    async decide(params) {
+      const [keepIds, sellIds] = planDecision(params);
+      const tx = await send(params.contract, { functionName: 'decide', args: [keepIds, sellIds] });
+      return parseDecision({ contract: params.contract, keepIds, sellIds }, tx);
+    },
+    getDrop: ({ contract, dropId }) => rpc.readContract({
+      ...target(contract), functionName: 'getDrop', args: [drop(dropId)],
+    }),
+    getReservation: ({ contract, reservationId }) => rpc.readContract({
+      ...target(contract), functionName: 'getReservation', args: [reservation(reservationId)],
+    }),
+    operator: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'operator' }),
+    openingCount: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'openingCount' }),
+    pendingLocal: ({ contract, dropId }) => rpc.readContract({
+      ...target(contract), functionName: 'pendingLocal', args: [drop(dropId)],
+    }),
+    repackCount: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'repackCount' }),
+    available: ({ contract, dropId }) => rpc.readContract({
+      ...target(contract), functionName: 'available', args: [pool(dropId)],
+    }),
+    async waitForReveal({ contract, openingId, timeoutMs = 180000, signal }) {
+      const address = target(contract);
+      const id = opening(openingId);
+      return waitForAllocation(async () => rpc.readContract({
+        blockNumber: await rpc.getBlockNumber({ cacheTime: 0 }) - 1n,
+        ...address, functionName: 'getOpening', args: [id],
+      }), timeoutMs, signal);
+    },
+    getOpening: async ({ contract, openingId }) => rpc.readContract({
+      blockNumber: await rpc.getBlockNumber({ cacheTime: 0 }) - 1n,
+      ...target(contract), functionName: 'getOpening', args: [opening(openingId)],
+    }),
+    works: ({ contract, dropId }) => rpc.readContract({
+      ...target(contract), functionName: 'works', args: [pool(dropId)],
+    }),
+    currentPrice: ({ contract, dropId }) => rpc.readContract({
+      ...target(contract), functionName: 'currentPrice', args: [drop(dropId)],
+    }),
+    orderDigest: ({ contract, order }) => rpc.readContract({
+      ...target(contract), functionName: 'orderDigest', args: [buildOrder(contract, order, nowSeconds()).typedData.message],
+    }),
+    nonces: ({ contract, account }) => rpc.readContract({
+      ...target(contract), functionName: 'nonces', args: [packAddress(account)],
+    }),
+    credits: ({ contract, account }) => rpc.readContract({
+      ...target(contract), functionName: 'credits', args: [packAddress(account)],
+    }),
+    pendingPrimary: ({ contract, dropId }) => rpc.readContract({
+      ...target(contract), functionName: 'pendingPrimary', args: [drop(dropId)],
+    }),
+    dropCount: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'dropCount' }),
+    duration: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'duration' }),
+    offerDuration: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'offerDuration' }),
+    cashFloor: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'cashFloor' }),
+    freeCash: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'freeCash' }),
+    escrow: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'escrow' }),
+    refunds: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'refunds' }),
+    locked: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'locked' }),
+    totalCredits: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'totalCredits' }),
+    pendingArtist: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'pendingArtist' }),
+    rare: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'rare' }),
+    usdc: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'usdc' }),
+    adapter: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'adapter' }),
+    treasury: ({ contract }) => rpc.readContract({ ...target(contract), functionName: 'treasury' }),
+  };
+}

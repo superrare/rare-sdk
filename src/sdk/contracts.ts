@@ -8,6 +8,7 @@ export {
   ETH_ADDRESS,
   getBatchListingAddress,
   getCartAddress,
+  getPacksAddress,
   getCartHashesAddress,
   getCartLensAddress,
   getCanonicalRareEthPool,
@@ -70,3 +71,4 @@ export { rareErc1155MarketplaceAbi } from '../contracts/abis/rare-erc1155-market
 export { sovereignFactoryAbi } from '../contracts/abis/sovereign-factory.js';
 export { tokenAbi } from '../contracts/abis/token.js';
 export { uniswapV4QuoterAbi } from '../contracts/abis/uniswap-v4-quoter.js';
+export { packsAbi } from '../contracts/abis/packs.js';
